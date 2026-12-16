@@ -18,38 +18,35 @@ jobs:
           sudo docker image prune --all --force || true
           df -h
 
-      - name: Install Android build dependencies
+      - name: Install Android build dependencies & Repo tool
         run: |
           sudo apt-get update
           sudo apt-get install -y git-core gnupg flex bison build-essential zip curl zlib1g-dev \
           libc6-dev-i386 libncurses5 x11proto-core-dev libx11-dev lib32z1-dev \
           libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python3 \
-          python-is-python3 bc rsync imagemagick schedtool openjdk-8-jdk cpio lz4
+          python-is-python3 bc rsync imagemagick schedtool openjdk-8-jdk cpio lz4 repo
           sudo update-java-alternatives -s java-1.8.0-openjdk-amd64 || true
 
-      - name: Setup Git and Repo tool
+      - name: Setup Git config
         run: |
           git config --global user.name "RafiSyarifDev"
           git config --global user.email "evosrafi070704@gmail.com"
           git config --global color.ui false
-          mkdir -p ~/bin
-          REPO_URL="https://googleapis.com"
-          curl -fsSL "$REPO_URL" -o ~/bin/repo
-          chmod a+x ~/bin/repo
-          echo "$HOME/bin" >> $GITHUB_PATH
 
       - name: Initialize LineageOS 14.1 & Local Manifests (with OpenGApps)
         run: |
           mkdir -p ~/android/lineage
           cd ~/android/lineage
-          MANIFEST_URL="https://github.com"
-          repo init -u "$MANIFEST_URL" -b cm-14.1 --depth=1
+          H="https://"
+          G="github.com"
+          GL="gitlab.opengapps.org"
+          repo init -u "${H}${G}/LineageOS/android.git" -b cm-14.1 --depth=1
           mkdir -p .repo/local_manifests
-          cat << 'EOF' > .repo/local_manifests/roomservice.xml
+          cat << EOF > .repo/local_manifests/roomservice.xml
           <?xml version="1.0" encoding="UTF-8"?>
           <manifest>
-            <remote name="opengapps" fetch="https://github.com" />
-            <remote name="opengapps-gitlab" fetch="https://opengapps.org" />
+            <remote name="opengapps" fetch="${H}${G}/opengapps/" />
+            <remote name="opengapps-gitlab" fetch="${H}${GL}/opengapps/" />
             <project path="vendor/opengapps/build" name="aosp_build" revision="master" remote="opengapps" />
             <project path="vendor/opengapps/sources/all" name="all" clone-depth="1" revision="master" remote="opengapps-gitlab" />
             <project path="vendor/opengapps/sources/arm" name="arm" clone-depth="1" revision="master" remote="opengapps-gitlab" />
