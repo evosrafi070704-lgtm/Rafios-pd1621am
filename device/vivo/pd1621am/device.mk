@@ -57,7 +57,6 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     audiod \
     audio.a2dp.default \
-    audio.primary.msm8937 \
     audio.r_submix.default \
     audio.usb.default \
     libqcompostprocbundle \
@@ -67,26 +66,16 @@ PRODUCT_PACKAGES += \
 
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/audio/audio_policy.conf:system/etc/audio_policy.conf \
+    $(LOCAL_PATH)/audio/audio_platform_info.xml:system/etc/audio_platform_info.xml \
     $(LOCAL_PATH)/audio/mixer_paths_qrd_sku2.xml:system/etc/mixer_paths_qrd_sku2.xml
 
-# Display
+# Display (HALs provided by stock prebuilt blobs)
 PRODUCT_PACKAGES += \
-    copybit.msm8937 \
-    gralloc.msm8937 \
-    hwcomposer.msm8937 \
-    memtrack.msm8937 \
     liboverlay
 
-# GPS
-PRODUCT_PACKAGES += \
-    gps.msm8937
-
+# GPS (HAL provided by stock gps.default.so)
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/gps/gps.conf:system/etc/gps.conf
-
-# Lights
-PRODUCT_PACKAGES += \
-    lights.msm8937
 
 # Media
 PRODUCT_COPY_FILES += \
@@ -109,10 +98,6 @@ PRODUCT_PACKAGES += \
     libOmxVenc \
     libstagefrighthw
 
-# Power
-PRODUCT_PACKAGES += \
-    power.msm8937
-
 # Ramdisk
 PRODUCT_PACKAGES += \
     fstab.qcom \
@@ -127,10 +112,6 @@ PRODUCT_PACKAGES += \
     librmnetctl \
     libcnefeatureconfig \
     libxml2
-
-# Sensors
-PRODUCT_PACKAGES += \
-    sensors.msm8937
 
 # Wifi
 PRODUCT_PACKAGES += \
