@@ -101,3 +101,10 @@ persist.timed.enable=true
 
 # Wi-Fi
 wifi.interface=wlan0
+
+# Multi-window / freeform (desktop-like floating windows)
+persist.sys.debug.multi_window=true
+
+# Navigation bar: 0 = show on-screen nav bar (configurable in LineageOS Settings > Buttons)
+# PD1621AM hardware capacitive keys remain functional; set to 1 to hide software bar.
+qemu.hw.mainkeys=0

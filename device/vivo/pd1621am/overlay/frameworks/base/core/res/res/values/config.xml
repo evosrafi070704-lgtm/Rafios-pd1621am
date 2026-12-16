@@ -25,4 +25,10 @@
 
     <!-- Disable button backlight -->
     <bool name="config_button_brightness_support">false</bool>
+
+    <!-- Allow full 360-degree auto-rotation including reverse landscape -->
+    <bool name="config_allowAllRotations">true</bool>
+
+    <!-- Enable freeform window management (floating/desktop-like windows) -->
+    <bool name="config_freeformWindowManagement">true</bool>
 </resources>

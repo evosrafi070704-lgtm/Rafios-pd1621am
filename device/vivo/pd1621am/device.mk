@@ -138,9 +138,24 @@ PRODUCT_PACKAGES += \
 PRODUCT_DEFAULT_PROPERTY_OVERRIDES += \
     persist.sys.usb.config=mtp
 
+# Multi-window / freeform (desktop-like floating windows) and on-screen nav bar
+PRODUCT_PROPERTY_OVERRIDES += \
+    persist.sys.debug.multi_window=true \
+    qemu.hw.mainkeys=0
+
 # Bootanimation (RafiOS custom)
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/prebuilt/bootanimation.zip:system/media/bootanimation.zip
+
+# OpenGApps (ARM 7.1 / Android 7.1) - include when vendor/opengapps is present
+# Set GAPPS_VARIANT (pico/nano/micro/...) in build environment or below.
+GAPPS_VARIANT ?= pico
+GAPPS_PRODUCT_PACKAGES += Chrome
+ifeq ($(wildcard vendor/opengapps/build/opengapps-packages.mk),)
+$(warning OpenGApps not found at vendor/opengapps; building without GApps)
+else
+$(call inherit-product, vendor/opengapps/build/opengapps-packages.mk)
+endif
 
 # Call the proprietary setup
 $(call inherit-product, vendor/vivo/pd1621am/pd1621am-vendor.mk)
