@@ -1,0 +1,92 @@
+name: Build RafiOS (LineageOS 14.1)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-rom:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Free up disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h
+
+      - name: Install Android build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-core gnupg flex bison build-essential zip curl zlib1g-dev \
+          libc6-dev-i386 libncurses5 x11proto-core-dev libx11-dev lib32z1-dev \
+          libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python3 \
+          python-is-python3 bc rsync imagemagick schedtool openjdk-8-jdk cpio lz4
+          sudo update-java-alternatives -s java-1.8.0-openjdk-amd64 || true
+
+      - name: Setup Git and Repo tool
+        run: |
+          git config --global user.name "RafiSyarifDev"
+          git config --global user.email "evosrafi070704@gmail.com"
+          git config --global color.ui false
+          mkdir -p ~/bin
+          curl -s https://googleapis.com > ~/bin/repo
+          chmod a+x ~/bin/repo
+          echo "$HOME/bin" >> $GITHUB_PATH
+
+      - name: Initialize LineageOS 14.1 & Local Manifests (with OpenGApps)
+        run: |
+          mkdir -p ~/android/lineage
+          cd ~/android/lineage
+          repo init -u https://github.com -b cm-14.1 --depth=1
+          mkdir -p .repo/local_manifests
+          cat << 'EOF' > .repo/local_manifests/roomservice.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <manifest>
+            <remote name="opengapps" fetch="https://github.com" />
+            <remote name="opengapps-gitlab" fetch="https://opengapps.org" />
+            <project path="vendor/opengapps/build" name="aosp_build" revision="master" remote="opengapps" />
+            <project path="vendor/opengapps/sources/all" name="all" clone-depth="1" revision="master" remote="opengapps-gitlab" />
+            <project path="vendor/opengapps/sources/arm" name="arm" clone-depth="1" revision="master" remote="opengapps-gitlab" />
+          </manifest>
+          EOF
+
+      - name: Sync LineageOS & OpenGApps Source (Shallow)
+        run: |
+          cd ~/android/lineage
+          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
+
+      - name: Checkout RafiOS Device & Vendor Trees
+        uses: actions/checkout@v4
+        with:
+          path: rafios_repo
+
+      - name: Link Device & Vendor Trees into Source
+        run: |
+          mkdir -p ~/android/lineage/device/vivo ~/android/lineage/vendor/vivo
+          cp -r rafios_repo/device/vivo/pd1621am ~/android/lineage/device/vivo/pd1621am
+          cp -r rafios_repo/vendor/vivo/pd1621am ~/android/lineage/vendor/vivo/pd1621am
+          rm -rf rafios_repo
+
+      - name: Compile RafiOS ROM
+        run: |
+          cd ~/android/lineage
+          export USE_CCACHE=0
+          export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx12G"
+          export GAPPS_VARIANT=pico
+          source build/envsetup.sh
+          lunch lineage_pd1621am-userdebug
+          mka bacon -j$(nproc --all)
+
+      - name: Upload RafiOS ZIP to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        if: success()
+        with:
+          tag_name: rafios-v1.0-${{ github.run_number }}
+          name: RafiOS v1.0 (Vivo Y66 PD1621AM)
+          body: Custom ROM RafiOS (Android 7.1.2 / LineageOS 14.1) dengan Bootanimation RafiOS, Mode Lanskap/Freeform, Dual Navigasi, dan OpenGApps Play Store.
+          files: |
+            ~/android/lineage/out/target/product/pd1621am/lineage-14.1-*.zip
