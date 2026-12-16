@@ -33,7 +33,8 @@ jobs:
           git config --global user.email "evosrafi070704@gmail.com"
           git config --global color.ui false
           mkdir -p ~/bin
-          curl -s https://googleapis.com > ~/bin/repo
+          REPO_URL="https://googleapis.com"
+          curl -fsSL "$REPO_URL" -o ~/bin/repo
           chmod a+x ~/bin/repo
           echo "$HOME/bin" >> $GITHUB_PATH
 
@@ -41,7 +42,8 @@ jobs:
         run: |
           mkdir -p ~/android/lineage
           cd ~/android/lineage
-          repo init -u https://github.com -b cm-14.1 --depth=1
+          MANIFEST_URL="https://github.com"
+          repo init -u "$MANIFEST_URL" -b cm-14.1 --depth=1
           mkdir -p .repo/local_manifests
           cat << 'EOF' > .repo/local_manifests/roomservice.xml
           <?xml version="1.0" encoding="UTF-8"?>
