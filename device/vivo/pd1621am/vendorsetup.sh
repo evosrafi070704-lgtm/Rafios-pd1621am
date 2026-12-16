@@ -1,0 +1,2 @@
+add_lunch_combo lineage_pd1621am-userdebug
+add_lunch_combo lineage_pd1621am-eng

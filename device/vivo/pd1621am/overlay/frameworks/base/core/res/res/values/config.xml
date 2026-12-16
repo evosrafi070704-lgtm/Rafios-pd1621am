@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Device overlay for Vivo Y66 (PD1621AM) -->
+<resources>
+    <!-- This device is a phone -->
+    <bool name="config_voice_capable">true</bool>
+    <bool name="config_sms_capable">true</bool>
+
+    <!-- Touchscreen -->
+    <bool name="config_powerDecoupleInteractiveModeFromDisplay">false</bool>
+
+    <!-- WiFi -->
+    <bool name="config_wifi_background_scan_support">true</bool>
+    <bool name="config_wifi_enable_wifi_firmware_debugging">false</bool>
+
+    <!-- RIL -->
+    <bool name="config_hotswapCapable">true</bool>
+
+    <!-- Screen brightness -->
+    <integer name="config_screenBrightnessSettingMinimum">1</integer>
+    <integer name="config_screenBrightnessSettingDefault">128</integer>
+    <integer name="config_screenBrightnessSettingMaximum">255</integer>
+
+    <!-- Whether a software navigation bar should be shown. -->
+    <bool name="config_showNavigationBar">true</bool>
+
+    <!-- Disable button backlight -->
+    <bool name="config_button_brightness_support">false</bool>
+</resources>

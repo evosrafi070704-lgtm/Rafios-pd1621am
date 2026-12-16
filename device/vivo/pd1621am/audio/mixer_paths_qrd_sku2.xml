@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<!-- Placeholder mixer paths for MSM8937 QRD SKU2 (Vivo Y66 PD1621AM).
+     Replace with the stock mixer_paths_qrd_sku2.xml from /system/etc/ for production. -->
+<mixer>
+    <ctl name="PRI_MI2S_RX Audio Mixer MultiMedia1" value="0" />
+    <ctl name="MultiMedia1 Mixer TERT_MI2S_TX" value="0" />
+
+    <path name="deep-buffer-playback">
+        <ctl name="PRI_MI2S_RX Audio Mixer MultiMedia1" value="1" />
+    </path>
+
+    <path name="audio-record">
+        <ctl name="MultiMedia1 Mixer TERT_MI2S_TX" value="1" />
+    </path>
+
+    <path name="speaker">
+    </path>
+
+    <path name="handset">
+    </path>
+
+    <path name="handset-mic">
+    </path>
+
+    <path name="speaker-mic">
+    </path>
+</mixer>
