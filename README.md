@@ -1,1 +1,1 @@
-# Rafios-pd1621am
+npx opencode-ai web --hostname 0.0.0.0
