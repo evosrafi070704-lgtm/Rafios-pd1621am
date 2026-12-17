@@ -62,8 +62,8 @@ jobs:
           cd ~/android/lineage
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
           rm -rf .repo/projects .repo/project-objects
-          cd vendor/opengapps/sources/all && git lfs pull --include="*/*/*/*" --exclude="*/480/*,*/640/*,*/nodpi/*" || true
-          cd ~/android/lineage/vendor/opengapps/sources/arm && git lfs pull --include="*/21/*,*/25/*" --exclude="*/480/*,*/640/*" || true
+          cd ~/android/lineage/vendor/opengapps/sources/all && git lfs pull --include="*/*/*/*" --exclude="*/480/*,*/640/*" || true
+          cd ~/android/lineage/vendor/opengapps/sources/arm && git lfs pull --include="*/25/*,*/21/nodpi/*,*/21/320/*" --exclude="*/480/*,*/640/*,*youtube*,*chrome*,*maps*,*docs*,*sheets*,*slides*,*drive*,*photos*,*music*,*videos*,*books*,*newsstand*,*hangouts*,*plus*,*talkback*,*leanback*" || true
           df -h
 
       - name: Checkout RafiOS Device & Vendor Trees
@@ -71,7 +71,7 @@ jobs:
         with:
           path: rafios_repo
 
-      - name: Link Device & Vendor Trees and Prepare Kernel
+      - name: Link Device & Vendor Trees and Fix Kernel Rule
         run: |
           mkdir -p ~/android/lineage/device/vivo ~/android/lineage/vendor/vivo
           cp -r rafios_repo/device/vivo/pd1621am ~/android/lineage/device/vivo/pd1621am
@@ -81,11 +81,11 @@ jobs:
           mkdir -p "$DEV_DIR/prebuilt"
           if [ -f "$DEV_DIR/prebuilt/kernel-dtb" ]; then
             cp "$DEV_DIR/prebuilt/kernel-dtb" "$DEV_DIR/prebuilt/kernel"
-            cp "$DEV_DIR/prebuilt/kernel-dtb" "$DEV_DIR/kernel"
           elif [ -f "$DEV_DIR/prebuilt/boot.img" ]; then
             abootimg -x "$DEV_DIR/prebuilt/boot.img" /tmp/bootimg.cfg "$DEV_DIR/prebuilt/kernel" /tmp/initrd.img
-            cp "$DEV_DIR/prebuilt/kernel" "$DEV_DIR/kernel"
           fi
+          sed -i '/TARGET_PREBUILT_KERNEL/d' "$DEV_DIR/BoardConfig.mk"
+          echo "TARGET_PREBUILT_KERNEL := device/vivo/pd1621am/prebuilt/kernel" >> "$DEV_DIR/BoardConfig.mk"
           rm -rf rafios_repo
 
       - name: Compile RafiOS ROM
