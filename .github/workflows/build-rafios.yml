@@ -21,13 +21,15 @@ jobs:
           sudo apt-get clean
           df -h
 
-      - name: Install Android build dependencies & Repo tool
+      - name: Install Android build dependencies & Python 2.7
         run: |
           sudo apt-get update
           sudo apt-get install -y git-core git-lfs gnupg flex bison build-essential zip curl zlib1g-dev \
           libc6-dev-i386 libncurses5 x11proto-core-dev libx11-dev lib32z1-dev \
-          libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python3 \
-          python-is-python3 bc rsync imagemagick schedtool openjdk-8-jdk cpio lz4 repo abootimg
+          libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python2.7 python3 \
+          bc rsync imagemagick schedtool openjdk-8-jdk cpio lz4 repo abootimg
+          sudo ln -sf /usr/bin/python2.7 /usr/bin/python
+          python --version
           sudo update-java-alternatives -s java-1.8.0-openjdk-amd64 || true
           git lfs install --skip-smudge
 
