@@ -69,6 +69,19 @@ jobs:
           sed -i 's|vendor/opengapps/build/opengapps-packages.mk||g' "$DEV_DIR/device.mk" || true
           sed -i 's|\$(call inherit-product-if-exists, )||g' "$DEV_DIR/device.mk" || true
           sed -i 's|\$(call inherit-product, )||g' "$DEV_DIR/device.mk" || true
+          python3 - << 'PY'
+          import os, re
+          p = os.path.expanduser("~/android/lineage/device/vivo/pd1621am/init/init_pd1621am.cpp")
+          if os.path.exists(p):
+              with open(p) as f:
+                  txt = f.read()
+              txt = re.sub(r'rc\s*=\s*property_get\(\s*("[^"]+")\s*,\s*([a-zA-Z0-9_]+)\s*\)\s*;',
+                           r'std::string _tmp_prop = property_get(\1); strncpy(\2, _tmp_prop.c_str(), sizeof(\2) - 1); \2[sizeof(\2) - 1] = 0; rc = _tmp_prop.length();', txt)
+              txt = re.sub(r'property_get\(\s*("[^"]+")\s*,\s*([a-zA-Z0-9_]+)\s*\)\s*;',
+                           r'{ std::string _tmp_prop = property_get(\1); strncpy(\2, _tmp_prop.c_str(), sizeof(\2) - 1); \2[sizeof(\2) - 1] = 0; }', txt)
+              with open(p, "w") as f:
+                  f.write(txt)
+          PY
           mkdir -p "$DEV_DIR/prebuilt"
           if [ -f "$DEV_DIR/prebuilt/kernel-dtb" ]; then
             cp "$DEV_DIR/prebuilt/kernel-dtb" "$DEV_DIR/prebuilt/kernel"
