@@ -71,7 +71,7 @@ jobs:
         with:
           path: rafios_repo
 
-      - name: Link Device & Vendor Trees and Fix Kernel Rule
+      - name: Link Device & Vendor Trees and Fix Kernel Headers
         run: |
           mkdir -p ~/android/lineage/device/vivo ~/android/lineage/vendor/vivo
           cp -r rafios_repo/device/vivo/pd1621am ~/android/lineage/device/vivo/pd1621am
@@ -86,6 +86,9 @@ jobs:
           fi
           sed -i '/TARGET_PREBUILT_KERNEL/d' "$DEV_DIR/BoardConfig.mk"
           echo "TARGET_PREBUILT_KERNEL := device/vivo/pd1621am/prebuilt/kernel" >> "$DEV_DIR/BoardConfig.mk"
+          mkdir -p ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include
+          cp -r ~/android/lineage/bionic/libc/kernel/uapi/* ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include/
+          cp -r ~/android/lineage/bionic/libc/kernel/android/uapi/* ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include/ || true
           rm -rf rafios_repo
 
       - name: Compile RafiOS ROM
