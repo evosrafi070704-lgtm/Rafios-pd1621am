@@ -67,6 +67,7 @@ jobs:
           rm -rf .repo/projects .repo/project-objects
           cd ~/android/lineage/vendor/opengapps/sources/all && git lfs pull --include="*/*/*/*" --exclude="*/480/*,*/640/*" || true
           cd ~/android/lineage/vendor/opengapps/sources/arm && git lfs pull --include="*/25/*,*/21/nodpi/*,*/21/320/*" --exclude="*/480/*,*/640/*,*youtube*,*chrome*,*maps*,*docs*,*sheets*,*slides*,*drive*,*photos*,*music*,*videos*,*books*,*newsstand*,*hangouts*,*plus*,*talkback*,*leanback*" || true
+          find ~/android/lineage/vendor/cm -type f -name "*.mk" -exec sed -i 's/\\#/#/g' {} + || true
           df -h
 
       - name: Checkout RafiOS Device & Vendor Trees
@@ -136,6 +137,7 @@ jobs:
           export PATH=$JAVA_HOME/bin:$PATH
           export LC_ALL=C
           export USE_CCACHE=0
+          export WITH_DEXPREOPT=false
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx12G"
           export GAPPS_VARIANT=pico
           source build/envsetup.sh
