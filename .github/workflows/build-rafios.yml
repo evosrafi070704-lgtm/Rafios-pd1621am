@@ -96,9 +96,12 @@ jobs:
           TARGET_PREBUILT_KERNEL := device/vivo/pd1621am/prebuilt/kernel
           USE_CUSTOM_AUDIO_POLICY := 0
           EOF
-          mkdir -p ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include
-          cp -r ~/android/lineage/bionic/libc/kernel/uapi/* ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include/
-          cp -r ~/android/lineage/bionic/libc/kernel/android/uapi/* ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include/ || true
+          KINC=~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include
+          mkdir -p "$KINC/linux" "$KINC/media"
+          cp -r ~/android/lineage/bionic/libc/kernel/uapi/* "$KINC/"
+          cp -r ~/android/lineage/bionic/libc/kernel/android/uapi/* "$KINC/" || true
+          find ~/android/lineage/hardware/qcom ~/android/lineage/device/qcom -name "*.h" -exec cp -n {} "$KINC/linux/" \; 2>/dev/null || true
+          find ~/android/lineage/hardware/qcom ~/android/lineage/device/qcom -path "*/media/*.h" -exec cp -n {} "$KINC/media/" \; 2>/dev/null || true
           cd ~/android/lineage
           python3 - << 'PY'
           import glob, os
