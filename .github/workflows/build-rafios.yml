@@ -66,7 +66,9 @@ jobs:
           VEN_DIR=~/android/lineage/vendor/vivo/pd1621am
           echo "service.adb.tcp.port=5555" >> "$DEV_DIR/system.prop"
           sed -i '/config_button_brightness_support/d' "$DEV_DIR/overlay/frameworks/base/core/res/res/values/config.xml" || true
-          sed -i '/opengapps/d' "$DEV_DIR/device.mk" || true
+          sed -i 's|vendor/opengapps/build/opengapps-packages.mk||g' "$DEV_DIR/device.mk" || true
+          sed -i 's|\$(call inherit-product-if-exists, )||g' "$DEV_DIR/device.mk" || true
+          sed -i 's|\$(call inherit-product, )||g' "$DEV_DIR/device.mk" || true
           mkdir -p "$DEV_DIR/prebuilt"
           if [ -f "$DEV_DIR/prebuilt/kernel-dtb" ]; then
             cp "$DEV_DIR/prebuilt/kernel-dtb" "$DEV_DIR/prebuilt/kernel"
