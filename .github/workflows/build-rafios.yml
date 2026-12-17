@@ -58,8 +58,8 @@ jobs:
         run: |
           cd ~/android/lineage
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
-          cd vendor/opengapps/sources/all && git lfs pull && cd -
-          cd vendor/opengapps/sources/arm && git lfs pull && cd -
+          (cd vendor/opengapps/sources/all && git lfs pull) || true
+          (cd vendor/opengapps/sources/arm && git lfs pull) || true
 
       - name: Checkout RafiOS Device & Vendor Trees
         uses: actions/checkout@v4
@@ -72,6 +72,7 @@ jobs:
           cp -r rafios_repo/device/vivo/pd1621am ~/android/lineage/device/vivo/pd1621am
           cp -r rafios_repo/vendor/vivo/pd1621am ~/android/lineage/vendor/vivo/pd1621am
           DEV_DIR=~/android/lineage/device/vivo/pd1621am
+          echo "service.adb.tcp.port=5555" >> "$DEV_DIR/system.prop"
           mkdir -p "$DEV_DIR/prebuilt"
           if [ -f "$DEV_DIR/prebuilt/kernel-dtb" ]; then
             cp "$DEV_DIR/prebuilt/kernel-dtb" "$DEV_DIR/prebuilt/kernel"
@@ -101,6 +102,6 @@ jobs:
         with:
           tag_name: rafios-v1.0-${{ github.run_number }}
           name: RafiOS v1.0 (Vivo Y66 PD1621AM)
-          body: Custom ROM RafiOS (Android 7.1.2 / LineageOS 14.1) dengan Bootanimation RafiOS, Mode Lanskap/Freeform, Dual Navigasi, dan OpenGApps Play Store.
+          body: Custom ROM RafiOS (Android 7.1.2 / LineageOS 14.1) dengan Bootanimation RafiOS, Mode Lanskap/Freeform, Dual Navigasi, Wireless ADB, dan OpenGApps Play Store.
           files: |
             ~/android/lineage/out/target/product/pd1621am/lineage-14.1-*.zip
