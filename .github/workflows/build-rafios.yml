@@ -21,17 +21,14 @@ jobs:
           sudo apt-get clean
           df -h
 
-      - name: Install Android build dependencies & Python 2.7
+      - name: Install Android build dependencies & Repo tool
         run: |
           sudo apt-get update
           sudo apt-get install -y git-core git-lfs gnupg flex bison build-essential zip curl zlib1g-dev \
           libc6-dev-i386 libncurses5 x11proto-core-dev libx11-dev lib32z1-dev \
-          libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python2.7 python3 \
-          bc rsync imagemagick schedtool openjdk-8-jdk cpio lz4 repo abootimg
-          sudo ln -sf /usr/bin/python2.7 /usr/bin/python
+          libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python3 \
+          python-is-python3 bc rsync imagemagick schedtool openjdk-8-jdk cpio lz4 repo abootimg
           sudo update-java-alternatives -s java-1.8.0-openjdk-amd64 || true
-          sudo sed -i 's/TLSv1, TLSv1.1,//g' /etc/java-8-openjdk/security/java.security
-          sudo sed -i 's/TLSv1.1,//g' /etc/java-8-openjdk/security/java.security
           git lfs install --skip-smudge
 
       - name: Setup Git config
@@ -67,7 +64,6 @@ jobs:
           rm -rf .repo/projects .repo/project-objects
           cd ~/android/lineage/vendor/opengapps/sources/all && git lfs pull --include="*/*/*/*" --exclude="*/480/*,*/640/*" || true
           cd ~/android/lineage/vendor/opengapps/sources/arm && git lfs pull --include="*/25/*,*/21/nodpi/*,*/21/320/*" --exclude="*/480/*,*/640/*,*youtube*,*chrome*,*maps*,*docs*,*sheets*,*slides*,*drive*,*photos*,*music*,*videos*,*books*,*newsstand*,*hangouts*,*plus*,*talkback*,*leanback*" || true
-          find ~/android/lineage/vendor/cm ~/android/lineage/vendor/cmsdk -type f -name "*.mk" -exec sed -i 's/\\#/#/g' {} + || true
           df -h
 
       - name: Checkout RafiOS Device & Vendor Trees
@@ -75,15 +71,13 @@ jobs:
         with:
           path: rafios_repo
 
-      - name: Link Device & Vendor Trees and Fix Rules
+      - name: Link Device & Vendor Trees and Fix Kernel Headers
         run: |
           mkdir -p ~/android/lineage/device/vivo ~/android/lineage/vendor/vivo
           cp -r rafios_repo/device/vivo/pd1621am ~/android/lineage/device/vivo/pd1621am
           cp -r rafios_repo/vendor/vivo/pd1621am ~/android/lineage/vendor/vivo/pd1621am
           DEV_DIR=~/android/lineage/device/vivo/pd1621am
-          VEN_DIR=~/android/lineage/vendor/vivo/pd1621am
           echo "service.adb.tcp.port=5555" >> "$DEV_DIR/system.prop"
-          sed -i '/config_button_brightness_support/d' "$DEV_DIR/overlay/frameworks/base/core/res/res/values/config.xml" || true
           mkdir -p "$DEV_DIR/prebuilt"
           if [ -f "$DEV_DIR/prebuilt/kernel-dtb" ]; then
             cp "$DEV_DIR/prebuilt/kernel-dtb" "$DEV_DIR/prebuilt/kernel"
@@ -91,50 +85,11 @@ jobs:
             abootimg -x "$DEV_DIR/prebuilt/boot.img" /tmp/bootimg.cfg "$DEV_DIR/prebuilt/kernel" /tmp/initrd.img
           fi
           sed -i '/TARGET_PREBUILT_KERNEL/d' "$DEV_DIR/BoardConfig.mk"
-          sed -i '/TARGET_BOARD_PLATFORM/d' "$DEV_DIR/BoardConfig.mk"
-          sed -i '/USE_CUSTOM_AUDIO_POLICY/d' "$DEV_DIR/BoardConfig.mk"
-          cat << EOF >> "$DEV_DIR/BoardConfig.mk"
-          TARGET_BOARD_PLATFORM := msm8937
-          TARGET_PREBUILT_KERNEL := device/vivo/pd1621am/prebuilt/kernel
-          USE_CUSTOM_AUDIO_POLICY := 0
-          EOF
+          echo "TARGET_PREBUILT_KERNEL := device/vivo/pd1621am/prebuilt/kernel" >> "$DEV_DIR/BoardConfig.mk"
           mkdir -p ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include
           cp -r ~/android/lineage/bionic/libc/kernel/uapi/* ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include/
           cp -r ~/android/lineage/bionic/libc/kernel/android/uapi/* ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include/ || true
-          cd ~/android/lineage
-          python3 - << 'PY'
-          import glob, os
-          for mk in glob.glob("vendor/vivo/pd1621am/*.mk"):
-              with open(mk) as f:
-                  lines = f.readlines()
-              out = []
-              for line in lines:
-                  s = line.strip()
-                  if "vendor/vivo/pd1621am/" in s and ":" in s:
-                      src = s.split(":")[0].replace("PRODUCT_COPY_FILES +=", "").strip()
-                      if not os.path.exists(src):
-                          continue
-                  out.append(line)
-              with open(mk, "w") as f:
-                  f.writelines(out)
-          PY
-          TIME_SO=$(find "$VEN_DIR" -name "libtime_genoff.so" | head -n 1)
-          if [ -n "$TIME_SO" ]; then
-            REL_SO=${TIME_SO#~/android/lineage/vendor/vivo/pd1621am/}
-            cat << EOF >> "$VEN_DIR/Android.mk"
-
-          include \$(CLEAR_VARS)
-          LOCAL_MODULE := libtime_genoff
-          LOCAL_MODULE_OWNER := vivo
-          LOCAL_SRC_FILES := $REL_SO
-          LOCAL_MULTILIB := 32
-          LOCAL_MODULE_TAGS := optional
-          LOCAL_MODULE_CLASS := SHARED_LIBRARIES
-          LOCAL_MODULE_SUFFIX := .so
-          include \$(BUILD_PREBUILT)
-          EOF
-          fi
-          rm -rf ~/android/lineage/rafios_repo rafios_repo
+          rm -rf rafios_repo
 
       - name: Compile RafiOS ROM
         run: |
@@ -143,7 +98,6 @@ jobs:
           export PATH=$JAVA_HOME/bin:$PATH
           export LC_ALL=C
           export USE_CCACHE=0
-          export WITH_DEXPREOPT=false
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx12G"
           export GAPPS_VARIANT=pico
           source build/envsetup.sh
