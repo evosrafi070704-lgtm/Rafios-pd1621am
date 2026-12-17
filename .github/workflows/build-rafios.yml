@@ -15,7 +15,7 @@ jobs:
       - name: Free up maximum disk space on runner
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
-            /usr/local/share/boost /usr/share/swift /usr/local/share/chromium \
+            /usr/local/share/boost /usr/share/swift /usr/share/chromium \
             /usr/local/share/powershell /usr/local/share/phantomjs* /usr/local/share/gradle*
           sudo docker image prune --all --force || true
           sudo apt-get clean
@@ -71,7 +71,7 @@ jobs:
         with:
           path: rafios_repo
 
-      - name: Link Device & Vendor Trees and Fix Kernel/Vendor Rules
+      - name: Link Device & Vendor Trees and Fix Rules
         run: |
           mkdir -p ~/android/lineage/device/vivo ~/android/lineage/vendor/vivo
           cp -r rafios_repo/device/vivo/pd1621am ~/android/lineage/device/vivo/pd1621am
@@ -90,6 +90,23 @@ jobs:
           mkdir -p ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include
           cp -r ~/android/lineage/bionic/libc/kernel/uapi/* ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include/
           cp -r ~/android/lineage/bionic/libc/kernel/android/uapi/* ~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include/ || true
+          cd ~/android/lineage
+          python3 - << 'PY'
+          import glob, os
+          for mk in glob.glob("vendor/vivo/pd1621am/*.mk"):
+              with open(mk) as f:
+                  lines = f.readlines()
+              out = []
+              for line in lines:
+                  s = line.strip()
+                  if "vendor/vivo/pd1621am/" in s and ":" in s:
+                      src = s.split(":")[0].replace("PRODUCT_COPY_FILES +=", "").strip()
+                      if not os.path.exists(src):
+                          continue
+                  out.append(line)
+              with open(mk, "w") as f:
+                  f.writelines(out)
+          PY
           TIME_SO=$(find "$VEN_DIR" -name "libtime_genoff.so" | head -n 1)
           if [ -n "$TIME_SO" ]; then
             REL_SO=${TIME_SO#~/android/lineage/vendor/vivo/pd1621am/}
@@ -106,7 +123,7 @@ jobs:
           include \$(BUILD_PREBUILT)
           EOF
           fi
-          rm -rf rafios_repo
+          rm -rf ~/android/lineage/rafios_repo rafios_repo
 
       - name: Compile RafiOS ROM
         run: |
