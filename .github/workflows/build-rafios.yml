@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 350
 
     steps:
-      - name: Free up disk space, setup /mnt storage & 8GB Swap
+      - name: Free up disk space, setup /mnt storage, TMPDIR & 6GB Swap
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
             /usr/local/share/boost /usr/share/swift /usr/local/share/chromium \
@@ -20,13 +20,14 @@ jobs:
             /usr/local/share/az* /usr/share/miniconda /usr/local/aws-cli
           sudo docker image prune --all --force || true
           sudo apt-get clean
-          sudo fallocate -l 8G /mnt/swapfile
+          sudo fallocate -l 6G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
-          sudo mkdir -p /mnt/out
-          sudo chown -R $USER:$USER /mnt/out
-          free -h
+          sudo mkdir -p /mnt/out /mnt/tmp /mnt/jack_server /mnt/jack_settings
+          sudo chown -R $USER:$USER /mnt/out /mnt/tmp /mnt/jack_server /mnt/jack_settings
+          ln -sfn /mnt/jack_server ~/.jack-server
+          ln -sfn /mnt/jack_settings ~/.jack-settings
           df -h
 
       - name: Install Android build dependencies & Python 2.7
@@ -118,14 +119,14 @@ jobs:
           cp -r ~/android/lineage/bionic/libc/kernel/android/uapi/* "$KINC/" || true
           H="https://"
           G="github.com"
-          git clone --depth=1 -b cm-14.1 "${H}${G}/LineageOS/android_kernel_xiaomi_msm8937.git" /tmp/msm8937_k || true
-          if [ -d "/tmp/msm8937_k/include/uapi" ]; then
-            cp -rn /tmp/msm8937_k/include/uapi/* "$KINC/" || true
+          git clone --depth=1 -b cm-14.1 "${H}${G}/LineageOS/android_kernel_xiaomi_msm8937.git" /mnt/tmp/msm8937_k || true
+          if [ -d "/mnt/tmp/msm8937_k/include/uapi" ]; then
+            cp -rn /mnt/tmp/msm8937_k/include/uapi/* "$KINC/" || true
           fi
-          if [ -d "/tmp/msm8937_k/include/media" ]; then
-            cp -rn /tmp/msm8937_k/include/media/* "$KINC/media/" || true
+          if [ -d "/mnt/tmp/msm8937_k/include/media" ]; then
+            cp -rn /mnt/tmp/msm8937_k/include/media/* "$KINC/media/" || true
           fi
-          rm -rf /tmp/msm8937_k
+          rm -rf /mnt/tmp/msm8937_k
           cd ~/android/lineage
           python3 - << 'PY'
           import glob, os
@@ -165,12 +166,15 @@ jobs:
         run: |
           cd ~/android/lineage
           export OUT_DIR_COMMON_BASE=/mnt/out
+          export TMPDIR=/mnt/tmp
+          export TEMP=/mnt/tmp
+          export TMP=/mnt/tmp
           export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
           export PATH=$JAVA_HOME/bin:$PATH
           export LC_ALL=C
           export USE_CCACHE=0
           export WITH_DEXPREOPT=false
-          export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx6G"
+          export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx6G -Djava.io.tmpdir=/mnt/tmp"
           source build/envsetup.sh
           lunch lineage_pd1621am-userdebug
           mka org.cyanogenmod.platform-res -j3 || true
@@ -179,7 +183,13 @@ jobs:
           if [ ! -f "$MANIFEST_DIR/Manifest.java" ]; then
             printf "package cyanogenmod.platform;\npublic final class Manifest {}\n" > "$MANIFEST_DIR/Manifest.java"
           fi
-          mka bacon -j3
+          mka bacon -j3 > /mnt/tmp/build.log 2>&1 &
+          BUILD_PID=$!
+          while kill -0 $BUILD_PID 2>/dev/null; do
+            tail -n 3 /mnt/tmp/build.log || true
+            sleep 45
+          done
+          wait $BUILD_PID || (tail -n 80 /mnt/tmp/build.log && exit 1)
 
       - name: Upload RafiOS ZIP to GitHub Releases
         uses: softprops/action-gh-release@v2
