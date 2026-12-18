@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 350
 
     steps:
-      - name: Free up maximum disk space on runner
+      - name: Free up maximum disk space & Prepare /mnt storage
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
             /usr/local/share/boost /usr/share/swift /usr/local/share/chromium \
@@ -20,6 +20,8 @@ jobs:
             /usr/local/share/az* /usr/share/miniconda /usr/local/aws-cli
           sudo docker image prune --all --force || true
           sudo apt-get clean
+          sudo mkdir -p /mnt/out
+          sudo chown -R $USER:$USER /mnt/out
           df -h
 
       - name: Install Android build dependencies & Python 2.7
@@ -40,7 +42,7 @@ jobs:
           git config --global user.email "evosrafi070704@gmail.com"
           git config --global color.ui false
 
-      - name: Initialize & Sync LineageOS 14.1 Source (Shallow)
+      - name: Initialize & Sync LineageOS 14.1 Source (Ultra Slim)
         run: |
           mkdir -p ~/android/lineage
           cd ~/android/lineage
@@ -48,7 +50,8 @@ jobs:
           G="github.com"
           repo init -u "${H}${G}/LineageOS/android.git" -b cm-14.1 --depth=1
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
-          rm -rf .repo/projects .repo/project-objects
+          rm -rf .repo
+          find . -name ".git" -exec rm -rf {} + 2>/dev/null || true
           find ~/android/lineage/vendor/cm ~/android/lineage/vendor/cmsdk -type f -name "*.mk" -exec sed -i 's/\\#/#/g' {} + || true
           df -h
 
@@ -57,7 +60,7 @@ jobs:
         with:
           path: rafios_repo
 
-      - name: Link Device & Vendor Trees and Fix Rules
+      - name: Link Device & Vendor Trees, Fix Rules & Spoof 16GB RAM Display
         run: |
           mkdir -p ~/android/lineage/device/vivo ~/android/lineage/vendor/vivo
           cp -r rafios_repo/device/vivo/pd1621am ~/android/lineage/device/vivo/pd1621am
@@ -81,6 +84,14 @@ jobs:
                            r'{ std::string _tmp_prop = property_get(\1); strncpy(\2, _tmp_prop.c_str(), sizeof(\2) - 1); \2[sizeof(\2) - 1] = 0; }', txt)
               with open(p, "w") as f:
                   f.write(txt)
+          dev_info = os.path.expanduser("~/android/lineage/packages/apps/Settings/src/com/android/settings/DeviceInfoSettings.java")
+          if os.path.exists(dev_info):
+              with open(dev_info) as f:
+                  s = f.read()
+              s = s.replace('MemInfoReader memInfoReader = new MemInfoReader();',
+                            'MemInfoReader memInfoReader = new MemInfoReader(); setStringSummary(KEY_DEVICE_TOTAL_MEMORY, "16.00 GB"); if (false)')
+              with open(dev_info, "w") as f:
+                  f.write(s)
           PY
           mkdir -p "$DEV_DIR/prebuilt"
           if [ -f "$DEV_DIR/prebuilt/kernel-dtb" ]; then
@@ -96,6 +107,8 @@ jobs:
           TARGET_PREBUILT_KERNEL := device/vivo/pd1621am/prebuilt/kernel
           USE_CUSTOM_AUDIO_POLICY := 0
           EOF
+          mkdir -p /mnt/out/lineage
+          ln -sfn /mnt/out/lineage ~/android/lineage/out
           KINC=~/android/lineage/out/target/product/pd1621am/obj/KERNEL_OBJ/usr/include
           mkdir -p "$KINC/linux" "$KINC/media"
           cp -r ~/android/lineage/bionic/libc/kernel/uapi/* "$KINC/"
@@ -110,7 +123,6 @@ jobs:
             cp -rn /tmp/msm8937_k/include/media/* "$KINC/media/" || true
           fi
           rm -rf /tmp/msm8937_k
-          ls -la "$KINC/linux/msm_kgsl.h" || true
           cd ~/android/lineage
           python3 - << 'PY'
           import glob, os
@@ -171,6 +183,6 @@ jobs:
         with:
           tag_name: rafios-v1.0-${{ github.run_number }}
           name: RafiOS v1.0 (Vivo Y66 PD1621AM)
-          body: Custom ROM RafiOS (Android 7.1.2 / LineageOS 14.1) dengan Bootanimation RafiOS, Mode Lanskap/Freeform, Dual Navigasi, dan Wireless ADB. (Instal OpenGApps ARM 7.1 Pico via TWRP untuk Google Play Store).
+          body: Custom ROM RafiOS (Android 7.1.2 / LineageOS 14.1) dengan Bootanimation RafiOS, Mode Lanskap/Freeform, Dual Navigasi, Wireless ADB, dan Tampilan RAM 16 GB. (Instal OpenGApps ARM 7.1 Pico via TWRP untuk Google Play Store).
           files: |
-            ~/android/lineage/out/target/product/pd1621am/lineage-14.1-*.zip
+            /mnt/out/lineage/target/product/pd1621am/lineage-14.1-*.zip
