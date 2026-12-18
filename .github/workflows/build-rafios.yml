@@ -12,6 +12,23 @@ jobs:
     timeout-minutes: 350
 
     steps:
+      - name: Pre-clean runner (extra junk)
+        run: |
+          sudo rm -rf /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+            /usr/local/share/chromium /usr/local/share/powershell /usr/local/share/phantomjs* \
+            /usr/local/share/gradle* /usr/local/share/az* /usr/share/miniconda /usr/local/aws-cli
+
+      - name: Maximize build space (merge / and /mnt into one big volume)
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 6144
+          swap-size-mb: 4096
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
+
       - name: Install Android build dependencies & Python 2.7
         run: |
           sudo sed -i 's|http://ubuntu.com|http://ubuntu.com|g' /etc/apt/sources.list
@@ -25,23 +42,21 @@ jobs:
           sudo sed -i 's/TLSv1, TLSv1.1,//g' /etc/java-8-openjdk/security/java.security
           sudo sed -i 's/TLSv1.1,//g' /etc/java-8-openjdk/security/java.security
 
-      - name: Free up disk space & Move all work directories to /mnt
+      - name: Prepare work dirs on the big volume
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
-            /usr/local/share/boost /usr/share/swift /usr/local/share/chromium \
-            /usr/local/share/powershell /usr/local/share/phantomjs* /usr/local/share/gradle* \
-            /usr/local/share/az* /usr/share/miniconda /usr/local/aws-cli
-          sudo docker image prune --all --force || true
-          sudo apt-get clean
-          sudo fallocate -l 4G /mnt/swapfile
-          sudo chmod 600 /mnt/swapfile
-          sudo mkswap /mnt/swapfile
-          sudo swapon /mnt/swapfile
-          sudo mkdir -p /mnt/lineage /mnt/out /mnt/tmp
-          sudo chown -R $USER:$USER /mnt/lineage /mnt/out /mnt/tmp
-          sudo mount --bind /mnt/tmp /tmp
+          W="$GITHUB_WORKSPACE"
+          sudo chown "$USER:$USER" "$W"
+          mkdir -p "$W/lineage" "$W/out" "$W/tmp"
+          chmod 1777 "$W/tmp"
+          # keep all old /mnt/... paths working, but physically on the big volume
+          sudo ln -sfn "$W/lineage" /mnt/lineage
+          sudo ln -sfn "$W/out" /mnt/out
+          sudo ln -sfn "$W/tmp" /mnt/tmp
+          sudo mount --bind "$W/tmp" /tmp
           rm -rf ~/.jack-server ~/.jack-settings
           df -h
+          echo "--- workspace volume ---"
+          df -h "$W"
 
       - name: Setup Git config
         run: |
@@ -148,7 +163,6 @@ jobs:
           if [ -n "$TIME_SO" ]; then
             REL_SO=${TIME_SO#/mnt/lineage/vendor/vivo/pd1621am/}
             cat << EOF >> "$VEN_DIR/Android.mk"
-
           include \$(CLEAR_VARS)
           LOCAL_MODULE := libtime_genoff
           LOCAL_MODULE_OWNER := vivo
@@ -186,6 +200,7 @@ jobs:
           BUILD_PID=$!
           while kill -0 $BUILD_PID 2>/dev/null; do
             tail -n 3 /mnt/tmp/build.log || true
+            df -h /mnt/out | tail -n 1 || true
             sleep 45
           done
           wait $BUILD_PID || (tail -n 80 /mnt/tmp/build.log && exit 1)
