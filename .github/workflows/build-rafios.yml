@@ -100,8 +100,17 @@ jobs:
           mkdir -p "$KINC/linux" "$KINC/media"
           cp -r ~/android/lineage/bionic/libc/kernel/uapi/* "$KINC/"
           cp -r ~/android/lineage/bionic/libc/kernel/android/uapi/* "$KINC/" || true
-          find ~/android/lineage/hardware/qcom ~/android/lineage/device/qcom -name "*.h" -exec cp -n {} "$KINC/linux/" \; 2>/dev/null || true
-          find ~/android/lineage/hardware/qcom ~/android/lineage/device/qcom -path "*/media/*.h" -exec cp -n {} "$KINC/media/" \; 2>/dev/null || true
+          H="https://"
+          G="github.com"
+          git clone --depth=1 -b cm-14.1 "${H}${G}/LineageOS/android_kernel_xiaomi_msm8937.git" /tmp/msm8937_k || true
+          if [ -d "/tmp/msm8937_k/include/uapi" ]; then
+            cp -rn /tmp/msm8937_k/include/uapi/* "$KINC/" || true
+          fi
+          if [ -d "/tmp/msm8937_k/include/media" ]; then
+            cp -rn /tmp/msm8937_k/include/media/* "$KINC/media/" || true
+          fi
+          rm -rf /tmp/msm8937_k
+          ls -la "$KINC/linux/msm_kgsl.h" || true
           cd ~/android/lineage
           python3 - << 'PY'
           import glob, os
