@@ -2,6 +2,12 @@ name: Build RafiOS (LineageOS 14.1)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/build-rafios.yml"
+      - "device/vivo/pd1621am/system.prop"
 
 permissions:
   contents: write
@@ -87,6 +93,19 @@ jobs:
           cp -r rafios_repo/device/vivo/pd1621am /mnt/lineage/device/vivo/pd1621am
           cp -r rafios_repo/vendor/vivo/pd1621am /mnt/lineage/vendor/vivo/pd1621am
           DEV_DIR=/mnt/lineage/device/vivo/pd1621am
+          # Android 7.1 property names are limited to 31 characters.
+          awk -F= '
+            /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+            index($0, "=") {
+              key = $1
+              gsub(/[[:space:]]/, "", key)
+              if (length(key) > 31) {
+                printf "Invalid Android property name (%d chars): %s\\n", length(key), key > "/dev/stderr"
+                bad = 1
+              }
+            }
+            END { exit bad }
+          ' "$DEV_DIR/system.prop"
           VEN_DIR=/mnt/lineage/vendor/vivo/pd1621am
           echo "service.adb.tcp.port=5555" >> "$DEV_DIR/system.prop"
           sed -i '/config_button_brightness_support/d' "$DEV_DIR/overlay/frameworks/base/core/res/res/values/config.xml" || true
