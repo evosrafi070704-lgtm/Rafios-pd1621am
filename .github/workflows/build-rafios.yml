@@ -24,10 +24,10 @@ jobs:
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
-          sudo mkdir -p /mnt/out /mnt/tmp /mnt/jack_server /mnt/jack_settings
-          sudo chown -R $USER:$USER /mnt/out /mnt/tmp /mnt/jack_server /mnt/jack_settings
+          sudo mkdir -p /mnt/out /mnt/tmp /mnt/jack_server
+          sudo chown -R $USER:$USER /mnt/out /mnt/tmp /mnt/jack_server
+          rm -rf ~/.jack-server ~/.jack-settings
           ln -sfn /mnt/jack_server ~/.jack-server
-          ln -sfn /mnt/jack_settings ~/.jack-settings
           df -h
 
       - name: Install Android build dependencies & Python 2.7
