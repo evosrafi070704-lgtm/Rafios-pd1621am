@@ -37,16 +37,44 @@ jobs:
 
       - name: Install Android build dependencies & Python 2.7
         run: |
-          sudo sed -i 's|http://ubuntu.com|http://ubuntu.com|g' /etc/apt/sources.list
-          sudo apt-get update --fix-missing
-          sudo apt-get install -y --fix-missing git-core gnupg flex bison build-essential zip curl zlib1g-dev \
-          libc6-dev-i386 libncurses5 x11proto-core-dev libx11-dev lib32z1-dev \
-          libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python2.7 python3 \
-          bc rsync imagemagick schedtool openjdk-8-jdk cpio lz4 repo abootimg
+          set -Eeuo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+
+          # Retry apt metadata/package downloads in case the hosted runner mirror
+          # is temporarily unavailable. Fail with the real apt error after 3 tries.
+          install_ok=0
+          for attempt in 1 2 3; do
+            echo "Dependency installation attempt ${attempt}/3"
+            if sudo apt-get update -o Acquire::Retries=3 &&
+               sudo apt-get install -y -o Acquire::Retries=3 \
+                 git-core gnupg flex bison build-essential zip curl zlib1g-dev \
+                 libc6-dev-i386 libncurses5 x11proto-core-dev libx11-dev lib32z1-dev \
+                 libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python2.7 python3 \
+                 bc rsync imagemagick schedtool openjdk-8-jdk cpio lz4 repo abootimg; then
+              install_ok=1
+              break
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              echo "APT attempt ${attempt} failed; retrying in 15 seconds..."
+              sleep 15
+            fi
+          done
+
+          if [ "${install_ok}" -ne 1 ]; then
+            echo "::error::Unable to install Android build dependencies after 3 attempts."
+            exit 1
+          fi
+
           sudo ln -sf /usr/bin/python2.7 /usr/bin/python
           sudo update-java-alternatives -s java-1.8.0-openjdk-amd64 || true
           sudo sed -i 's/TLSv1, TLSv1.1,//g' /etc/java-8-openjdk/security/java.security
           sudo sed -i 's/TLSv1.1,//g' /etc/java-8-openjdk/security/java.security
+
+          echo "--- Verified build toolchain ---"
+          python2.7 --version
+          java -version
+          repo version
+          df -h "${GITHUB_WORKSPACE}"
 
       - name: Prepare work dirs on the big volume
         run: |
