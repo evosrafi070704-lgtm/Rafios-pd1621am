@@ -12,7 +12,7 @@ jobs:
     timeout-minutes: 350
 
     steps:
-      - name: Free up disk space, setup /mnt storage, TMPDIR & 6GB Swap
+      - name: Free up disk space & Move all work directories to /mnt
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
             /usr/local/share/boost /usr/share/swift /usr/local/share/chromium \
@@ -20,13 +20,15 @@ jobs:
             /usr/local/share/az* /usr/share/miniconda /usr/local/aws-cli
           sudo docker image prune --all --force || true
           sudo apt-get clean
-          sudo fallocate -l 6G /mnt/swapfile
+          sudo fallocate -l 4G /mnt/swapfile
           sudo chmod 600 /mnt/swapfile
           sudo mkswap /mnt/swapfile
           sudo swapon /mnt/swapfile
-          sudo mkdir -p /mnt/out /mnt/tmp
-          sudo chown -R $USER:$USER /mnt/out /mnt/tmp
+          sudo mkdir -p /mnt/lineage /mnt/out /mnt/tmp /mnt/jack_server
+          sudo chown -R $USER:$USER /mnt/lineage /mnt/out /mnt/tmp /mnt/jack_server
+          sudo mount --bind /mnt/tmp /tmp
           rm -rf ~/.jack-server ~/.jack-settings
+          ln -sfn /mnt/jack_server ~/.jack-server
           df -h
 
       - name: Install Android build dependencies & Python 2.7
@@ -47,17 +49,16 @@ jobs:
           git config --global user.email "evosrafi070704@gmail.com"
           git config --global color.ui false
 
-      - name: Initialize & Sync LineageOS 14.1 Source (Ultra Slim)
+      - name: Initialize & Sync LineageOS 14.1 Source inside /mnt
         run: |
-          mkdir -p ~/android/lineage
-          cd ~/android/lineage
+          cd /mnt/lineage
           H="https://"
           G="github.com"
           repo init -u "${H}${G}/LineageOS/android.git" -b cm-14.1 --depth=1
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
           rm -rf .repo
           find . -name ".git" -exec rm -rf {} + 2>/dev/null || true
-          find ~/android/lineage/vendor/cm ~/android/lineage/vendor/cmsdk -type f -name "*.mk" -exec sed -i 's/\\#/#/g' {} + || true
+          find /mnt/lineage/vendor/cm /mnt/lineage/vendor/cmsdk -type f -name "*.mk" -exec sed -i 's/\\#/#/g' {} + || true
           df -h
 
       - name: Checkout RafiOS Device & Vendor Trees
@@ -67,11 +68,11 @@ jobs:
 
       - name: Link Device & Vendor Trees, Fix Rules & Spoof 16GB RAM Display
         run: |
-          mkdir -p ~/android/lineage/device/vivo ~/android/lineage/vendor/vivo
-          cp -r rafios_repo/device/vivo/pd1621am ~/android/lineage/device/vivo/pd1621am
-          cp -r rafios_repo/vendor/vivo/pd1621am ~/android/lineage/vendor/vivo/pd1621am
-          DEV_DIR=~/android/lineage/device/vivo/pd1621am
-          VEN_DIR=~/android/lineage/vendor/vivo/pd1621am
+          mkdir -p /mnt/lineage/device/vivo /mnt/lineage/vendor/vivo
+          cp -r rafios_repo/device/vivo/pd1621am /mnt/lineage/device/vivo/pd1621am
+          cp -r rafios_repo/vendor/vivo/pd1621am /mnt/lineage/vendor/vivo/pd1621am
+          DEV_DIR=/mnt/lineage/device/vivo/pd1621am
+          VEN_DIR=/mnt/lineage/vendor/vivo/pd1621am
           echo "service.adb.tcp.port=5555" >> "$DEV_DIR/system.prop"
           sed -i '/config_button_brightness_support/d' "$DEV_DIR/overlay/frameworks/base/core/res/res/values/config.xml" || true
           sed -i 's|vendor/opengapps/build/opengapps-packages.mk||g' "$DEV_DIR/device.mk" || true
@@ -79,7 +80,7 @@ jobs:
           sed -i 's|\$(call inherit-product, )||g' "$DEV_DIR/device.mk" || true
           python3 - << 'PY'
           import os, re
-          p = os.path.expanduser("~/android/lineage/device/vivo/pd1621am/init/init_pd1621am.cpp")
+          p = "/mnt/lineage/device/vivo/pd1621am/init/init_pd1621am.cpp"
           if os.path.exists(p):
               with open(p) as f:
                   txt = f.read()
@@ -89,7 +90,7 @@ jobs:
                            r'{ std::string _tmp_prop = property_get(\1); strncpy(\2, _tmp_prop.c_str(), sizeof(\2) - 1); \2[sizeof(\2) - 1] = 0; }', txt)
               with open(p, "w") as f:
                   f.write(txt)
-          dev_info = os.path.expanduser("~/android/lineage/packages/apps/Settings/src/com/android/settings/DeviceInfoSettings.java")
+          dev_info = "/mnt/lineage/packages/apps/Settings/src/com/android/settings/DeviceInfoSettings.java"
           if os.path.exists(dev_info):
               with open(dev_info) as f:
                   s = f.read()
@@ -114,8 +115,8 @@ jobs:
           EOF
           KINC=/mnt/out/lineage/target/product/pd1621am/obj/KERNEL_OBJ/usr/include
           mkdir -p "$KINC/linux" "$KINC/media"
-          cp -r ~/android/lineage/bionic/libc/kernel/uapi/* "$KINC/"
-          cp -r ~/android/lineage/bionic/libc/kernel/android/uapi/* "$KINC/" || true
+          cp -r /mnt/lineage/bionic/libc/kernel/uapi/* "$KINC/"
+          cp -r /mnt/lineage/bionic/libc/kernel/android/uapi/* "$KINC/" || true
           H="https://"
           G="github.com"
           git clone --depth=1 -b cm-14.1 "${H}${G}/LineageOS/android_kernel_xiaomi_msm8937.git" /mnt/tmp/msm8937_k || true
@@ -126,7 +127,7 @@ jobs:
             cp -rn /mnt/tmp/msm8937_k/include/media/* "$KINC/media/" || true
           fi
           rm -rf /mnt/tmp/msm8937_k
-          cd ~/android/lineage
+          cd /mnt/lineage
           python3 - << 'PY'
           import glob, os
           for mk in glob.glob("vendor/vivo/pd1621am/*.mk"):
@@ -145,7 +146,7 @@ jobs:
           PY
           TIME_SO=$(find "$VEN_DIR" -name "libtime_genoff.so" | head -n 1)
           if [ -n "$TIME_SO" ]; then
-            REL_SO=${TIME_SO#~/android/lineage/vendor/vivo/pd1621am/}
+            REL_SO=${TIME_SO#/mnt/lineage/vendor/vivo/pd1621am/}
             cat << EOF >> "$VEN_DIR/Android.mk"
 
           include \$(CLEAR_VARS)
@@ -159,15 +160,14 @@ jobs:
           include \$(BUILD_PREBUILT)
           EOF
           fi
-          rm -rf ~/android/lineage/rafios_repo rafios_repo
+          rm -rf rafios_repo
+          df -h
 
       - name: Compile RafiOS ROM
         run: |
-          cd ~/android/lineage
+          cd /mnt/lineage
           export OUT_DIR_COMMON_BASE=/mnt/out
           export TMPDIR=/mnt/tmp
-          export TEMP=/mnt/tmp
-          export TMP=/mnt/tmp
           export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
           export PATH=$JAVA_HOME/bin:$PATH
           export LC_ALL=C
