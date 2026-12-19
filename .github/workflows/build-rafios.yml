@@ -211,6 +211,11 @@ jobs:
           if [ -d "/mnt/tmp/msm8937_k/include/uapi" ]; then
             cp -rn /mnt/tmp/msm8937_k/include/uapi/* "$KINC/" || true
           fi
+          if [ -d "/mnt/tmp/msm8937_k/drivers/staging/android/uapi" ]; then
+            mkdir -p "$KINC/linux/staging/android/uapi"
+            cp -rn /mnt/tmp/msm8937_k/drivers/staging/android/uapi/* "$KINC/linux/staging/android/uapi/" || true
+            cp -rn /mnt/tmp/msm8937_k/drivers/staging/android/uapi/* "$KINC/linux/" || true
+          fi
           if [ -d "/mnt/tmp/msm8937_k/include/media" ]; then
             cp -rn /mnt/tmp/msm8937_k/include/media/* "$KINC/media/" || true
           fi
