@@ -142,7 +142,7 @@ jobs:
               marker = "/* UART CLOCK IOCTLS*/"
               if marker not in s:
                   raise SystemExit("Expected UART ioctl marker not found; refusing an unsafe blind patch")
-              s = s.replace(marker, definitions + "\\n" + marker, 1)
+              s = s.replace(marker, definitions + "\n" + marker, 1)
               with open(p, "w") as f:
                   f.write(s)
           print("Verified Qualcomm UART ioctl definitions in hci_uart.h")
