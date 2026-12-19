@@ -24,17 +24,6 @@ jobs:
             /usr/local/share/chromium /usr/local/share/powershell /usr/local/share/phantomjs* \
             /usr/local/share/gradle* /usr/local/share/az* /usr/share/miniconda /usr/local/aws-cli
 
-      - name: Maximize build space (merge / and /mnt into one big volume)
-        uses: easimon/maximize-build-space@master
-        with:
-          root-reserve-mb: 6144
-          swap-size-mb: 4096
-          remove-dotnet: 'true'
-          remove-android: 'true'
-          remove-haskell: 'true'
-          remove-codeql: 'true'
-          remove-docker-images: 'true'
-
       - name: Install Android build dependencies & Python 2.7
         run: |
           set -Eeuo pipefail
@@ -75,6 +64,17 @@ jobs:
           java -version
           repo version
           df -h "${GITHUB_WORKSPACE}"
+
+      - name: Maximize build space (merge / and /mnt into one big volume)
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 6144
+          swap-size-mb: 4096
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
 
       - name: Prepare work dirs on the big volume
         run: |
