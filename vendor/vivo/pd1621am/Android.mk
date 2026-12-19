@@ -17603,6 +17603,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/system/lib/libvivophotoeditor_algo_youtu_jni.so
 LOCAL_MODULE_PATH := $(TARGET_OUT)/lib
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # system_lib_libvivophotoeditor_image_filter_common_so
