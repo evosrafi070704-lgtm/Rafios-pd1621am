@@ -273,13 +273,13 @@ jobs:
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx6G -Djava.io.tmpdir=/mnt/tmp"
           source build/envsetup.sh
           lunch lineage_pd1621am-userdebug
-          mka org.cyanogenmod.platform-res -j3 || true
+          mka org.cyanogenmod.platform-res -j2 || true
           MANIFEST_DIR="/mnt/out/lineage/target/common/obj/APPS/org.cyanogenmod.platform-res_intermediates/src/cyanogenmod/platform"
           mkdir -p "$MANIFEST_DIR"
           if [ ! -f "$MANIFEST_DIR/Manifest.java" ]; then
             printf "package cyanogenmod.platform;\npublic final class Manifest {}\n" > "$MANIFEST_DIR/Manifest.java"
           fi
-          mka bacon -j3 > /mnt/tmp/build.log 2>&1 &
+          mka bacon -j2 > /mnt/tmp/build.log 2>&1 &
           BUILD_PID=$!
           while kill -0 $BUILD_PID 2>/dev/null; do
             tail -n 3 /mnt/tmp/build.log || true
