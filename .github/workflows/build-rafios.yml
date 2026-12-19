@@ -121,6 +121,32 @@ jobs:
           cp -r rafios_repo/device/vivo/pd1621am /mnt/lineage/device/vivo/pd1621am
           cp -r rafios_repo/vendor/vivo/pd1621am /mnt/lineage/vendor/vivo/pd1621am
           DEV_DIR=/mnt/lineage/device/vivo/pd1621am
+          # Restore Qualcomm UART power-management ioctl constants used by msm8937.
+          # Verified against LineageOS/android_kernel_xiaomi_msm8937 include/uapi/asm-generic/ioctls.h.
+          python3 - << 'PY'
+          p = "/mnt/lineage/hardware/qcom/bt-caf/libbt-vendor/include/hci_uart.h"
+          with open(p, "r") as f:
+              s = f.read()
+          definitions = """/* Qualcomm UART clock ioctls (MSM8937 kernel UAPI). */
+          #ifndef TIOCPMGET
+          #define TIOCPMGET 0x544D
+          #endif
+          #ifndef TIOCPMPUT
+          #define TIOCPMPUT 0x544E
+          #endif
+          #ifndef TIOCPMACT
+          #define TIOCPMACT 0x544F
+          #endif
+          """
+          if "TIOCPMGET 0x544D" not in s:
+              marker = "/* UART CLOCK IOCTLS*/"
+              if marker not in s:
+                  raise SystemExit("Expected UART ioctl marker not found; refusing an unsafe blind patch")
+              s = s.replace(marker, definitions + "\\n" + marker, 1)
+              with open(p, "w") as f:
+                  f.write(s)
+          print("Verified Qualcomm UART ioctl definitions in hci_uart.h")
+          PY
           # Android 7.1 property names are limited to 31 characters.
           awk -F= '
             /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
