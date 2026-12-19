@@ -16241,6 +16241,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libFastRPC_AUE_Forward_skel.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libFastRPC_UTF_Forward_skel_so
@@ -16252,6 +16253,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libFastRPC_UTF_Forward_skel.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libapps_mem_heap_so
@@ -16263,6 +16265,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libapps_mem_heap.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libdspCV_skel_so
