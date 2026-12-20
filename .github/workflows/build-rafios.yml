@@ -12,6 +12,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-rafios
+  cancel-in-progress: false
+
 jobs:
   build-rom:
     runs-on: ubuntu-22.04
@@ -28,7 +32,6 @@ jobs:
         run: |
           set -Eeuo pipefail
           export DEBIAN_FRONTEND=noninteractive
-
           # Retry apt metadata/package downloads in case the hosted runner mirror
           # is temporarily unavailable. Fail with the real apt error after 3 tries.
           install_ok=0
@@ -48,17 +51,14 @@ jobs:
               sleep 15
             fi
           done
-
           if [ "${install_ok}" -ne 1 ]; then
             echo "::error::Unable to install Android build dependencies after 3 attempts."
             exit 1
           fi
-
           sudo ln -sf /usr/bin/python2.7 /usr/bin/python
           sudo update-java-alternatives -s java-1.8.0-openjdk-amd64 || true
           sudo sed -i 's/TLSv1, TLSv1.1,//g' /etc/java-8-openjdk/security/java.security
           sudo sed -i 's/TLSv1.1,//g' /etc/java-8-openjdk/security/java.security
-
           echo "--- Verified build toolchain ---"
           python2.7 --version
           java -version
@@ -104,8 +104,21 @@ jobs:
           H="https://"
           G="github.com"
           repo init -u "${H}${G}/LineageOS/android.git" -b cm-14.1 --depth=1
-          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
-          curl -fL "https://raw.githubusercontent.com/LineageOS/android_external_chromium-webview/0f78a8f1881a480cb3e29d90e818e97662bfa05a/prebuilt/arm/webview.apk" \
+          # Network hiccups are common during a ~30 GB sync, so retry instead of failing the whole run.
+          sync_ok=0
+          for attempt in 1 2 3 4; do
+            if repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags; then
+              sync_ok=1
+              break
+            fi
+            echo "repo sync attempt ${attempt}/4 failed; retrying in 30 seconds..."
+            sleep 30
+          done
+          if [ "${sync_ok}" -ne 1 ]; then
+            echo "::error::repo sync failed after 4 attempts."
+            exit 1
+          fi
+          curl -fL --retry 5 --retry-delay 5 "https://raw.githubusercontent.com/LineageOS/android_external_chromium-webview/0f78a8f1881a480cb3e29d90e818e97662bfa05a/prebuilt/arm/webview.apk" \
             -o external/chromium-webview/prebuilt/arm/webview.apk
           unzip -tq external/chromium-webview/prebuilt/arm/webview.apk
           rm -rf .repo
@@ -157,7 +170,7 @@ jobs:
               key = $1
               gsub(/[[:space:]]/, "", key)
               if (length(key) > 31) {
-                printf "Invalid Android property name (%d chars): %s\\n", length(key), key > "/dev/stderr"
+                printf "Invalid Android property name (%d chars): %s\n", length(key), key > "/dev/stderr"
                 bad = 1
               }
             }
@@ -271,6 +284,14 @@ jobs:
           export USE_CCACHE=0
           export WITH_DEXPREOPT=false
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4G -Djava.io.tmpdir=/mnt/tmp"
+
+          # "The hosted runner lost communication with the server" = runner agent starved of RAM/CPU.
+          # 1) Make the OOM killer sacrifice build processes, never the runner agent.
+          for pid in $(pgrep -f 'Runner.Listener|Runner.Worker|provjobd|hosted-compute-agent' || true); do
+            echo -1000 | sudo tee "/proc/${pid}/oom_score_adj" > /dev/null || true
+          done
+          echo 500 > /proc/$$/oom_score_adj 2>/dev/null || true
+
           source build/envsetup.sh
           lunch lineage_pd1621am-userdebug
           mka org.cyanogenmod.platform-res -j3 || true
@@ -279,14 +300,74 @@ jobs:
           if [ ! -f "$MANIFEST_DIR/Manifest.java" ]; then
             printf "package cyanogenmod.platform;\npublic final class Manifest {}\n" > "$MANIFEST_DIR/Manifest.java"
           fi
-          mka bacon -j3 > /mnt/tmp/build.log 2>&1 &
-          BUILD_PID=$!
-          while kill -0 $BUILD_PID 2>/dev/null; do
-            tail -n 3 /mnt/tmp/build.log || true
-            df -h /mnt/out | tail -n 1 || true
-            sleep 45
+
+          LOG=/mnt/tmp/build.log
+          : > "$LOG"
+
+          kill_jack() {
+            if [ -x prebuilts/sdk/tools/jack-admin ]; then
+              prebuilts/sdk/tools/jack-admin kill-server > /dev/null 2>&1 || true
+            fi
+            pkill -f '[.]jack-server' > /dev/null 2>&1 || true
+          }
+
+          # Runs one build attempt in the background and watches it.
+          run_build() {
+            local jobs="$1" jack_stopped=0 pct pid
+            mka bacon -j"${jobs}" >> "$LOG" 2>&1 &
+            pid=$!
+            while kill -0 "$pid" 2>/dev/null; do
+              tail -n 2 "$LOG" || true
+              free -m | awk 'NR==2 || NR==3' || true
+              df -h /mnt/out | tail -n 1 || true
+              pct=$(tail -n 300 "$LOG" | grep -oE '^\[ *[0-9]+%' | tail -n 1 | tr -dc '0-9' || true)
+              # 2) All Java/Jack compiling is finished by ~76%. Free the Jack server's RAM
+              #    before the heavy image + ZIP packaging phase at the end.
+              if [ -n "$pct" ] && [ "$pct" -ge 92 ] && [ "$jack_stopped" -eq 0 ]; then
+                echo "Build reached ${pct}%: stopping idle Jack server to free RAM for packaging"
+                kill_jack
+                jack_stopped=1
+              fi
+              sleep 45
+            done
+            wait "$pid"
+          }
+
+          # 3) Retry with lower parallelism. make is incremental, so a retry resumes where it stopped.
+          build_ok=0
+          for attempt in 1 2 3; do
+            case "$attempt" in
+              1) JOBS=3 ;;
+              *) JOBS=2 ;;
+            esac
+            echo "=== Build attempt ${attempt}/3 (-j${JOBS}) ==="
+            if run_build "$JOBS"; then
+              build_ok=1
+              break
+            fi
+            echo "::warning::Build attempt ${attempt}/3 failed. Last log lines:"
+            tail -n 40 "$LOG" || true
+            kill_jack
+            sleep 20
           done
-          wait $BUILD_PID || (tail -n 80 /mnt/tmp/build.log && exit 1)
+          if [ "$build_ok" -ne 1 ]; then
+            echo "::error::Build failed after 3 attempts. Last 120 log lines:"
+            tail -n 120 "$LOG" || true
+            exit 1
+          fi
+
+          # 4) Verify the ZIP really exists and is valid, then stage it for the release upload.
+          ZIP=$(ls -1t /mnt/out/lineage/target/product/pd1621am/lineage-14.1-*.zip 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP" ] || [ ! -s "$ZIP" ]; then
+            echo "::error::Build finished but no lineage-14.1-*.zip was produced."
+            ls -la /mnt/out/lineage/target/product/pd1621am/ || true
+            exit 1
+          fi
+          unzip -tq "$ZIP"
+          mkdir -p "$GITHUB_WORKSPACE/release"
+          cp "$ZIP" "$GITHUB_WORKSPACE/release/"
+          (cd "$GITHUB_WORKSPACE/release" && sha256sum ./*.zip > SHA256SUMS.txt)
+          ls -lh "$GITHUB_WORKSPACE/release"
 
       - name: Upload RafiOS ZIP to GitHub Releases
         uses: softprops/action-gh-release@v2
@@ -296,4 +377,23 @@ jobs:
           name: RafiOS v1.0 (Vivo Y66 PD1621AM)
           body: Custom ROM RafiOS (Android 7.1.2 / LineageOS 14.1) dengan Bootanimation RafiOS, Mode Lanskap/Freeform, Dual Navigasi, Wireless ADB, dan Tampilan RAM 16 GB. (Instal OpenGApps ARM 7.1 Nano via TWRP untuk Google Play Store & Face Unlock).
           files: |
-            /mnt/out/lineage/target/product/pd1621am/lineage-14.1-*.zip
+            release/*.zip
+            release/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+
+      - name: Save build log tail & OOM evidence
+        if: always()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/debug"
+          tail -n 3000 /mnt/tmp/build.log > "$GITHUB_WORKSPACE/debug/build-log-tail.txt" 2>/dev/null || echo "no build log" > "$GITHUB_WORKSPACE/debug/build-log-tail.txt"
+          sudo dmesg 2>/dev/null | grep -iE 'out of memory|oom|killed process' | tail -n 50 > "$GITHUB_WORKSPACE/debug/oom-events.txt" || true
+          free -m > "$GITHUB_WORKSPACE/debug/memory.txt" || true
+
+      - name: Upload debug logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rafios-build-debug
+          path: debug/
+          retention-days: 7
+          if-no-files-found: ignore
