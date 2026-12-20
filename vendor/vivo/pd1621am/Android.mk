@@ -16277,6 +16277,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libdspCV_skel.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libfastcvadsp_so
@@ -16288,6 +16289,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libfastcvadsp.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libfastcvadsp_skel_so
@@ -16299,6 +16301,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libfastcvadsp_skel.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libobjectMattingApp_skel_so
@@ -16310,6 +16313,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libobjectMattingApp_skel.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libscveBlobDescriptor_skel_so
@@ -16321,6 +16325,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libscveBlobDescriptor_skel.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libscveCleverCapture_skel_so
@@ -16332,6 +16337,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libscveCleverCapture_skel.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libscveObjectSegmentation_skel_so
@@ -16343,6 +16349,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libscveObjectSegmentation_skel.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libscveT2T_skel_so
@@ -16354,6 +16361,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libscveT2T_skel.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_rfsa_adsp_libscveTextReco_skel_so
@@ -16365,6 +16373,7 @@ LOCAL_MODULE_TAGS := optional
 LOCAL_MODULE_OWNER := vivo
 LOCAL_SRC_FILES := proprietary/vendor/lib/rfsa/adsp/libscveTextReco_skel.so
 LOCAL_MODULE_PATH := $(TARGET_OUT_VENDOR)/lib/rfsa/adsp
+LOCAL_STRIP_MODULE := false
 include $(BUILD_PREBUILT)
 
 # vendor_lib_sensor_calibrate_so
