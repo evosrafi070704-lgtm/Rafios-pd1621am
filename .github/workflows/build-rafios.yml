@@ -294,6 +294,93 @@ jobs:
 
           source build/envsetup.sh
           lunch lineage_pd1621am-userdebug
+
+          # FIX: "KeyError: '/boot'" in ota_from_target_files. The OTA tool needs /boot and
+          # /recovery entries in the recovery fstab, but this device's fstab only lists
+          # /system, /data, /cache, /persist, etc. Patch the fstab the build really uses.
+          FSTAB_VAR="$(get_build_var TARGET_RECOVERY_FSTAB 2>/dev/null || true)"
+          DEVDIR_VAR="$(get_build_var TARGET_DEVICE_DIR 2>/dev/null || true)"
+          FSTAB_VAR="$FSTAB_VAR" DEVDIR_VAR="$DEVDIR_VAR" python3 - << 'PY'
+          import os, sys
+
+          top = "/mnt/lineage"
+          dev_dir = os.environ.get("DEVDIR_VAR", "").strip() or "device/vivo/pd1621am"
+          fs_var = os.environ.get("FSTAB_VAR", "").strip()
+
+          def full(p):
+              return p if os.path.isabs(p) else os.path.join(top, p)
+
+          path = None
+          for c in [fs_var, os.path.join(dev_dir, "recovery.fstab")]:
+              if c and os.path.isfile(full(c)):
+                  path = full(c)
+                  break
+
+          if path is None:
+              for root, _, files in os.walk(full("device/vivo/pd1621am")):
+                  for fn in sorted(files):
+                      if "fstab" not in fn:
+                          continue
+                      cand = os.path.join(root, fn)
+                      try:
+                          with open(cand) as f:
+                              t = f.read()
+                      except Exception:
+                          continue
+                      if "/system" in t and "/persist" in t:
+                          path = cand
+                          break
+                  if path:
+                      break
+
+          if path is None:
+              sys.exit("::error::Could not locate the recovery fstab to add /boot and /recovery")
+
+          print("Recovery fstab:", path)
+          with open(path) as f:
+              text = f.read()
+
+          rows = []
+          for line in text.splitlines():
+              s = line.strip()
+              if s and not s.startswith("#"):
+                  rows.append(s.split())
+
+          style = "v2"
+          mounts = set()
+          byname = "/dev/block/bootdevice/by-name"
+          for p in rows:
+              if len(p) < 3:
+                  continue
+              if p[1].startswith("/"):
+                  mp, dev = p[1], p[0]
+              else:
+                  style = "v1"
+                  mp, dev = p[0], p[2]
+              mounts.add(mp)
+              if mp == "/system" and "/" in dev:
+                  byname = dev.rsplit("/", 1)[0]
+
+          add = []
+          for mp, name in (("/boot", "boot"), ("/recovery", "recovery")):
+              if mp in mounts:
+                  continue
+              if style == "v2":
+                  add.append("%s/%s %s emmc defaults defaults" % (byname, name, mp))
+              else:
+                  add.append("%s emmc %s/%s" % (mp, byname, name))
+
+          if add:
+              if not text.endswith("\n"):
+                  text += "\n"
+              text += "\n".join(add) + "\n"
+              with open(path, "w") as f:
+                  f.write(text)
+              print("Added to recovery fstab:", add)
+          else:
+              print("Recovery fstab already has /boot and /recovery")
+          PY
+
           mka org.cyanogenmod.platform-res -j3 || true
           MANIFEST_DIR="/mnt/out/lineage/target/common/obj/APPS/org.cyanogenmod.platform-res_intermediates/src/cyanogenmod/platform"
           mkdir -p "$MANIFEST_DIR"
