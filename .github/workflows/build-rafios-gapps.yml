@@ -1,0 +1,613 @@
+name: Build RafiOS + GApps (LineageOS 14.1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_public:
+        description: "Publish the release publicly (it contains Google apps). Leave OFF to keep it as a private draft."
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-rafios-gapps
+  cancel-in-progress: false
+
+jobs:
+  build-rom:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Pre-flight - OpenGApps sources reachable
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          check_remote() {
+            local url="$1"
+            for attempt in 1 2 3; do
+              if git ls-remote --exit-code "$url" HEAD > /dev/null 2>&1; then
+                echo "OK: $url"
+                return 0
+              fi
+              echo "Attempt ${attempt}/3 failed for $url; retrying in 10 seconds..."
+              sleep 10
+            done
+            return 1
+          }
+          failed=0
+          check_remote "https://github.com/opengapps/aosp_build.git" || failed=1
+          check_remote "https://gitlab.opengapps.org/opengapps/all.git" || failed=1
+          check_remote "https://gitlab.opengapps.org/opengapps/arm.git" || failed=1
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::OpenGApps source servers are not reachable. Stopping now instead of wasting a 1.5 hour build. Use build-rafios.yml (no GApps) and flash GApps separately, or try again later."
+            exit 1
+          fi
+
+      - name: Pre-clean runner (extra junk)
+        run: |
+          sudo rm -rf /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift \
+            /usr/local/share/chromium /usr/local/share/powershell /usr/local/share/phantomjs* \
+            /usr/local/share/gradle* /usr/local/share/az* /usr/share/miniconda /usr/local/aws-cli
+
+      - name: Install Android build dependencies & Python 2.7
+        run: |
+          set -Eeuo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          # Retry apt metadata/package downloads in case the hosted runner mirror
+          # is temporarily unavailable. Fail with the real apt error after 3 tries.
+          install_ok=0
+          for attempt in 1 2 3; do
+            echo "Dependency installation attempt ${attempt}/3"
+            if sudo apt-get update -o Acquire::Retries=3 &&
+               sudo apt-get install -y -o Acquire::Retries=3 \
+                 git-core gnupg flex bison build-essential zip curl zlib1g-dev \
+                 libc6-dev-i386 libncurses5 x11proto-core-dev libx11-dev lib32z1-dev \
+                 libgl1-mesa-dev libxml2-utils xsltproc unzip fontconfig python2.7 python3 \
+                 bc rsync imagemagick schedtool openjdk-8-jdk cpio lz4 repo abootimg git-lfs; then
+              install_ok=1
+              break
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              echo "APT attempt ${attempt} failed; retrying in 15 seconds..."
+              sleep 15
+            fi
+          done
+          if [ "${install_ok}" -ne 1 ]; then
+            echo "::error::Unable to install Android build dependencies after 3 attempts."
+            exit 1
+          fi
+          sudo ln -sf /usr/bin/python2.7 /usr/bin/python
+          sudo update-java-alternatives -s java-1.8.0-openjdk-amd64 || true
+          sudo sed -i 's/TLSv1, TLSv1.1,//g' /etc/java-8-openjdk/security/java.security
+          sudo sed -i 's/TLSv1.1,//g' /etc/java-8-openjdk/security/java.security
+          echo "--- Verified build toolchain ---"
+          python2.7 --version
+          java -version
+          repo version
+          df -h "${GITHUB_WORKSPACE}"
+
+      - name: Maximize build space (merge / and /mnt into one big volume)
+        uses: easimon/maximize-build-space@master
+        with:
+          root-reserve-mb: 6144
+          swap-size-mb: 16384
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
+
+      - name: Prepare work dirs on the big volume
+        run: |
+          W="$GITHUB_WORKSPACE"
+          sudo chown "$USER:$USER" "$W"
+          mkdir -p "$W/lineage" "$W/out" "$W/tmp"
+          chmod 1777 "$W/tmp"
+          # keep all old /mnt/... paths working, but physically on the big volume
+          sudo ln -sfn "$W/lineage" /mnt/lineage
+          sudo ln -sfn "$W/out" /mnt/out
+          sudo ln -sfn "$W/tmp" /mnt/tmp
+          sudo mount --bind "$W/tmp" /tmp
+          rm -rf ~/.jack-server ~/.jack-settings
+          df -h
+          echo "--- workspace volume ---"
+          df -h "$W"
+
+      - name: Setup Git config
+        run: |
+          git config --global user.name "RafiSyarifDev"
+          git config --global user.email "evosrafi070704@gmail.com"
+          git config --global color.ui false
+          # OpenGApps APKs live in Git LFS; this makes repo sync download the real files.
+          git lfs install --skip-repo
+
+      - name: Initialize & Sync LineageOS 14.1 Source inside /mnt
+        run: |
+          cd /mnt/lineage
+          H="https://"
+          G="github.com"
+          repo init -u "${H}${G}/LineageOS/android.git" -b cm-14.1 --depth=1
+          mkdir -p .repo/local_manifests
+          cat > .repo/local_manifests/opengapps.xml << 'XML'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <manifest>
+            <remote name="opengapps" fetch="https://github.com/opengapps/" />
+            <remote name="opengapps-gitlab" fetch="https://gitlab.opengapps.org/opengapps/" />
+            <project path="vendor/opengapps/build" name="aosp_build" revision="master" remote="opengapps" />
+            <project path="vendor/opengapps/sources/all" name="all" clone-depth="1" revision="master" remote="opengapps-gitlab" />
+            <project path="vendor/opengapps/sources/arm" name="arm" clone-depth="1" revision="master" remote="opengapps-gitlab" />
+          </manifest>
+          XML
+          # Network hiccups are common during a ~30 GB sync, so retry instead of failing the whole run.
+          sync_ok=0
+          for attempt in 1 2 3 4; do
+            if repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags; then
+              sync_ok=1
+              break
+            fi
+            echo "repo sync attempt ${attempt}/4 failed; retrying in 30 seconds..."
+            sleep 30
+          done
+          if [ "${sync_ok}" -ne 1 ]; then
+            echo "::error::repo sync failed after 4 attempts."
+            exit 1
+          fi
+          # Make sure the OpenGApps APKs (Git LFS) were really downloaded, not just pointer files.
+          for p in all arm; do
+            lfs_ok=0
+            for attempt in 1 2 3; do
+              if (cd "vendor/opengapps/sources/${p}" && git lfs pull opengapps-gitlab); then
+                lfs_ok=1
+                break
+              fi
+              echo "git lfs pull (${p}) attempt ${attempt}/3 failed; retrying in 30 seconds..."
+              sleep 30
+            done
+            if [ "${lfs_ok}" -ne 1 ]; then
+              echo "::error::git lfs pull failed for OpenGApps source '${p}'."
+              exit 1
+            fi
+          done
+          apk_count=$(find vendor/opengapps/sources -name '*.apk' | wc -l)
+          bad_count=$(find vendor/opengapps/sources -name '*.apk' -size -2k | wc -l)
+          echo "OpenGApps source APKs: ${apk_count} (LFS pointers not downloaded: ${bad_count})"
+          if [ "${apk_count}" -lt 10 ] || [ "${bad_count}" -ne 0 ]; then
+            echo "::error::OpenGApps APK sources are missing or still LFS pointers."
+            exit 1
+          fi
+          test -f vendor/opengapps/build/opengapps-packages.mk
+          du -sh vendor/opengapps/sources || true
+          curl -fL --retry 5 --retry-delay 5 "https://raw.githubusercontent.com/LineageOS/android_external_chromium-webview/0f78a8f1881a480cb3e29d90e818e97662bfa05a/prebuilt/arm/webview.apk" \
+            -o external/chromium-webview/prebuilt/arm/webview.apk
+          unzip -tq external/chromium-webview/prebuilt/arm/webview.apk
+          rm -rf .repo
+          find . -name ".git" -exec rm -rf {} + 2>/dev/null || true
+          find /mnt/lineage/vendor/cm /mnt/lineage/vendor/cmsdk -type f -name "*.mk" -exec sed -i 's/\\#/#/g' {} + || true
+          df -h
+
+      - name: Checkout RafiOS Device & Vendor Trees
+        uses: actions/checkout@v4
+        with:
+          path: rafios_repo
+
+      - name: Link Device & Vendor Trees, Fix Rules & Spoof 16GB RAM Display
+        run: |
+          mkdir -p /mnt/lineage/device/vivo /mnt/lineage/vendor/vivo
+          cp -r rafios_repo/device/vivo/pd1621am /mnt/lineage/device/vivo/pd1621am
+          cp -r rafios_repo/vendor/vivo/pd1621am /mnt/lineage/vendor/vivo/pd1621am
+          DEV_DIR=/mnt/lineage/device/vivo/pd1621am
+          # Restore Qualcomm UART power-management ioctl constants used by msm8937.
+          # Verified against LineageOS/android_kernel_xiaomi_msm8937 include/uapi/asm-generic/ioctls.h.
+          python3 - << 'PY'
+          p = "/mnt/lineage/hardware/qcom/bt-caf/libbt-vendor/include/hci_uart.h"
+          with open(p, "r") as f:
+              s = f.read()
+          definitions = """/* Qualcomm UART clock ioctls (MSM8937 kernel UAPI). */
+          #ifndef TIOCPMGET
+          #define TIOCPMGET 0x544D
+          #endif
+          #ifndef TIOCPMPUT
+          #define TIOCPMPUT 0x544E
+          #endif
+          #ifndef TIOCPMACT
+          #define TIOCPMACT 0x544F
+          #endif
+          """
+          if "TIOCPMGET 0x544D" not in s:
+              marker = "/* UART CLOCK IOCTLS*/"
+              if marker not in s:
+                  raise SystemExit("Expected UART ioctl marker not found; refusing an unsafe blind patch")
+              s = s.replace(marker, definitions + "\n" + marker, 1)
+              with open(p, "w") as f:
+                  f.write(s)
+          print("Verified Qualcomm UART ioctl definitions in hci_uart.h")
+          PY
+          # Android 7.1 property names are limited to 31 characters.
+          awk -F= '
+            /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
+            index($0, "=") {
+              key = $1
+              gsub(/[[:space:]]/, "", key)
+              if (length(key) > 31) {
+                printf "Invalid Android property name (%d chars): %s\n", length(key), key > "/dev/stderr"
+                bad = 1
+              }
+            }
+            END { exit bad }
+          ' "$DEV_DIR/system.prop"
+          VEN_DIR=/mnt/lineage/vendor/vivo/pd1621am
+          echo "service.adb.tcp.port=5555" >> "$DEV_DIR/system.prop"
+          sed -i '/config_button_brightness_support/d' "$DEV_DIR/overlay/frameworks/base/core/res/res/values/config.xml" || true
+          sed -i 's|\$(call inherit-product-if-exists, )||g' "$DEV_DIR/device.mk" || true
+          sed -i 's|\$(call inherit-product, )||g' "$DEV_DIR/device.mk" || true
+          # Bake OpenGApps nano into the ROM (official layout: GAPPS_VARIANT at the beginning
+          # of device.mk, inherit-product near the end).
+          sed -i '/opengapps-packages\.mk/d;/^[[:space:]]*GAPPS_VARIANT/d' "$DEV_DIR/device.mk"
+          sed -i '1i GAPPS_VARIANT := nano' "$DEV_DIR/device.mk"
+          printf '\n$(call inherit-product, vendor/opengapps/build/opengapps-packages.mk)\n' >> "$DEV_DIR/device.mk"
+          echo "--- GApps lines in device.mk ---"
+          grep -nE 'GAPPS|opengapps' "$DEV_DIR/device.mk"
+          python3 - << 'PY'
+          import os, re
+          p = "/mnt/lineage/device/vivo/pd1621am/init/init_pd1621am.cpp"
+          if os.path.exists(p):
+              with open(p) as f:
+                  txt = f.read()
+              txt = re.sub(r'rc\s*=\s*property_get\(\s*("[^"]+")\s*,\s*([a-zA-Z0-9_]+)\s*\)\s*;',
+                           r'std::string _tmp_prop = property_get(\1); strncpy(\2, _tmp_prop.c_str(), sizeof(\2) - 1); \2[sizeof(\2) - 1] = 0; rc = _tmp_prop.length();', txt)
+              txt = re.sub(r'property_get\(\s*("[^"]+")\s*,\s*([a-zA-Z0-9_]+)\s*\)\s*;',
+                           r'{ std::string _tmp_prop = property_get(\1); strncpy(\2, _tmp_prop.c_str(), sizeof(\2) - 1); \2[sizeof(\2) - 1] = 0; }', txt)
+              with open(p, "w") as f:
+                  f.write(txt)
+          dev_info = "/mnt/lineage/packages/apps/Settings/src/com/android/settings/DeviceInfoSettings.java"
+          if os.path.exists(dev_info):
+              with open(dev_info) as f:
+                  s = f.read()
+              s = s.replace('MemInfoReader memInfoReader = new MemInfoReader();',
+                            'MemInfoReader memInfoReader = new MemInfoReader(); setStringSummary(KEY_DEVICE_TOTAL_MEMORY, "16.00 GB"); if (false)')
+              with open(dev_info, "w") as f:
+                  f.write(s)
+          PY
+          mkdir -p "$DEV_DIR/prebuilt"
+          if [ -f "$DEV_DIR/prebuilt/kernel-dtb" ]; then
+            cp "$DEV_DIR/prebuilt/kernel-dtb" "$DEV_DIR/prebuilt/kernel"
+          elif [ -f "$DEV_DIR/prebuilt/boot.img" ]; then
+            abootimg -x "$DEV_DIR/prebuilt/boot.img" /tmp/bootimg.cfg "$DEV_DIR/prebuilt/kernel" /tmp/initrd.img
+          fi
+          sed -i '/TARGET_PREBUILT_KERNEL/d' "$DEV_DIR/BoardConfig.mk"
+          sed -i '/TARGET_BOARD_PLATFORM/d' "$DEV_DIR/BoardConfig.mk"
+          sed -i '/USE_CUSTOM_AUDIO_POLICY/d' "$DEV_DIR/BoardConfig.mk"
+          cat << EOF >> "$DEV_DIR/BoardConfig.mk"
+          TARGET_BOARD_PLATFORM := msm8937
+          TARGET_PREBUILT_KERNEL := device/vivo/pd1621am/prebuilt/kernel
+          USE_CUSTOM_AUDIO_POLICY := 0
+          EOF
+          KINC=/mnt/out/lineage/target/product/pd1621am/obj/KERNEL_OBJ/usr/include
+          mkdir -p "$KINC/linux" "$KINC/media"
+          cp -r /mnt/lineage/bionic/libc/kernel/uapi/* "$KINC/"
+          cp -r /mnt/lineage/bionic/libc/kernel/android/uapi/* "$KINC/" || true
+          H="https://"
+          G="github.com"
+          git clone --depth=1 -b cm-14.1 "${H}${G}/LineageOS/android_kernel_xiaomi_msm8937.git" /mnt/tmp/msm8937_k || true
+          if [ -d "/mnt/tmp/msm8937_k/include/uapi" ]; then
+            cp -rn /mnt/tmp/msm8937_k/include/uapi/* "$KINC/" || true
+          fi
+          cp /mnt/tmp/msm8937_k/include/uapi/linux/videodev2.h "$KINC/linux/videodev2.h"
+          cp /mnt/tmp/msm8937_k/include/uapi/linux/v4l2-controls.h "$KINC/linux/v4l2-controls.h"
+          if [ -d "/mnt/tmp/msm8937_k/drivers/staging/android/uapi" ]; then
+            mkdir -p "$KINC/linux/staging/android/uapi"
+            cp -rn /mnt/tmp/msm8937_k/drivers/staging/android/uapi/* "$KINC/linux/staging/android/uapi/" || true
+            cp -rn /mnt/tmp/msm8937_k/drivers/staging/android/uapi/* "$KINC/linux/" || true
+          fi
+          if [ -d "/mnt/tmp/msm8937_k/include/media" ]; then
+            cp -rn /mnt/tmp/msm8937_k/include/media/* "$KINC/media/" || true
+          fi
+          rm -rf /mnt/tmp/msm8937_k
+          cd /mnt/lineage
+          python3 - << 'PY'
+          import glob, os
+          for mk in glob.glob("vendor/vivo/pd1621am/*.mk"):
+              with open(mk) as f:
+                  lines = f.readlines()
+              out = []
+              for line in lines:
+                  s = line.strip()
+                  if "vendor/vivo/pd1621am/" in s and ":" in s:
+                      src = s.split(":")[0].replace("PRODUCT_COPY_FILES +=", "").strip()
+                      if not os.path.exists(src):
+                          continue
+                  out.append(line)
+              with open(mk, "w") as f:
+                  f.writelines(out)
+          PY
+          TIME_SO=$(find "$VEN_DIR" -name "libtime_genoff.so" | head -n 1)
+          if [ -n "$TIME_SO" ]; then
+            REL_SO=${TIME_SO#/mnt/lineage/vendor/vivo/pd1621am/}
+            cat << EOF >> "$VEN_DIR/Android.mk"
+          include \$(CLEAR_VARS)
+          LOCAL_MODULE := libtime_genoff
+          LOCAL_MODULE_OWNER := vivo
+          LOCAL_SRC_FILES := $REL_SO
+          LOCAL_MULTILIB := 32
+          LOCAL_MODULE_TAGS := optional
+          LOCAL_MODULE_CLASS := SHARED_LIBRARIES
+          LOCAL_MODULE_SUFFIX := .so
+          include \$(BUILD_PREBUILT)
+          EOF
+          fi
+          rm -rf rafios_repo
+          df -h
+
+      - name: Compile RafiOS ROM
+        run: |
+          cd /mnt/lineage
+          export OUT_DIR_COMMON_BASE=/mnt/out
+          export TMPDIR=/mnt/tmp
+          export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
+          export PATH=$JAVA_HOME/bin:$PATH
+          export LC_ALL=C
+          export USE_CCACHE=0
+          export WITH_DEXPREOPT=false
+          export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4G -Djava.io.tmpdir=/mnt/tmp"
+
+          # "The hosted runner lost communication with the server" = runner agent starved of RAM/CPU.
+          # 1) Make the OOM killer sacrifice build processes, never the runner agent.
+          for pid in $(pgrep -f 'Runner.Listener|Runner.Worker|provjobd|hosted-compute-agent' || true); do
+            echo -1000 | sudo tee "/proc/${pid}/oom_score_adj" > /dev/null || true
+          done
+          echo 500 > /proc/$$/oom_score_adj 2>/dev/null || true
+
+          source build/envsetup.sh
+          lunch lineage_pd1621am-userdebug
+
+          # FIX: "KeyError: '/boot'" in ota_from_target_files. The OTA tool needs /boot and
+          # /recovery entries in the recovery fstab, but this device's fstab only lists
+          # /system, /data, /cache, /persist, etc. Patch the fstab the build really uses.
+          FSTAB_VAR="$(get_build_var TARGET_RECOVERY_FSTAB 2>/dev/null || true)"
+          DEVDIR_VAR="$(get_build_var TARGET_DEVICE_DIR 2>/dev/null || true)"
+          FSTAB_VAR="$FSTAB_VAR" DEVDIR_VAR="$DEVDIR_VAR" python3 - << 'PY'
+          import os, sys
+
+          top = "/mnt/lineage"
+          dev_dir = os.environ.get("DEVDIR_VAR", "").strip() or "device/vivo/pd1621am"
+          fs_var = os.environ.get("FSTAB_VAR", "").strip()
+
+          def full(p):
+              return p if os.path.isabs(p) else os.path.join(top, p)
+
+          path = None
+          for c in [fs_var, os.path.join(dev_dir, "recovery.fstab")]:
+              if c and os.path.isfile(full(c)):
+                  path = full(c)
+                  break
+
+          if path is None:
+              for root, _, files in os.walk(full("device/vivo/pd1621am")):
+                  for fn in sorted(files):
+                      if "fstab" not in fn:
+                          continue
+                      cand = os.path.join(root, fn)
+                      try:
+                          with open(cand) as f:
+                              t = f.read()
+                      except Exception:
+                          continue
+                      if "/system" in t and "/persist" in t:
+                          path = cand
+                          break
+                  if path:
+                      break
+
+          if path is None:
+              sys.exit("::error::Could not locate the recovery fstab to add /boot and /recovery")
+
+          print("Recovery fstab:", path)
+          with open("/mnt/tmp/recovery_fstab_path.txt", "w") as f:
+              f.write(path)
+          with open(path) as f:
+              text = f.read()
+
+          rows = []
+          for line in text.splitlines():
+              s = line.strip()
+              if s and not s.startswith("#"):
+                  rows.append(s.split())
+
+          # fstab v2: "<device> <mount_point> <type> <mnt_flags> <fs_mgr_flags>"  (5 fields)
+          # fstab v1: "<mount_point> <type> <device>"
+          # Rows such as "/devices/... auto auto defaults voldmanaged=..." (SD card) are
+          # ignored for detection; the format is decided by the majority of rows.
+          mounts = set()
+          byname = "/dev/block/bootdevice/by-name"
+          v1_rows = 0
+          v2_rows = 0
+          for p in rows:
+              if len(p) < 3:
+                  continue
+              if p[1].startswith("/"):
+                  v2_rows += 1
+                  mp, dev = p[1], p[0]
+              elif p[0].startswith("/") and p[1] != "auto":
+                  v1_rows += 1
+                  mp, dev = p[0], p[2]
+              else:
+                  continue
+              mounts.add(mp)
+              if mp == "/system" and "/" in dev:
+                  byname = dev.rsplit("/", 1)[0]
+          style = "v2" if v2_rows >= v1_rows else "v1"
+          print("fstab style:", style, "(v2 rows: %d, v1 rows: %d)" % (v2_rows, v1_rows))
+
+          add = []
+          for mp, name in (("/boot", "boot"), ("/recovery", "recovery")):
+              if mp in mounts:
+                  continue
+              if style == "v2":
+                  add.append("%s/%s %s emmc defaults defaults" % (byname, name, mp))
+              else:
+                  add.append("%s emmc %s/%s" % (mp, byname, name))
+
+          if add:
+              if not text.endswith("\n"):
+                  text += "\n"
+              text += "\n".join(add) + "\n"
+              with open(path, "w") as f:
+                  f.write(text)
+              print("Added to recovery fstab:", add)
+          else:
+              print("Recovery fstab already has /boot and /recovery")
+          PY
+
+          echo "--- Patched recovery fstab ---"
+          cat "$(cat /mnt/tmp/recovery_fstab_path.txt)"
+          echo "------------------------------"
+
+          # Self-test: parse the patched fstab with the REAL releasetools parser (same code the
+          # OTA step uses), so a bad fstab fails in seconds instead of after 1.5 hours.
+          (cd build/tools/releasetools && FSTAB_FILE="$(cat /mnt/tmp/recovery_fstab_path.txt)" python2.7 - << 'PY2'
+          import os, sys, inspect
+          sys.path.insert(0, ".")
+          try:
+              import common
+          except Exception as e:
+              print("WARNING: cannot import releasetools common (%s); skipping fstab self-test" % e)
+              sys.exit(0)
+          with open(os.environ["FSTAB_FILE"]) as f:
+              text = f.read()
+          vals = {
+              "read_helper": lambda p: text,
+              "fstab_version": 2,
+              "device_type": "MMC",
+              "recovery_fstab_path": "RECOVERY/RAMDISK/etc/recovery.fstab",
+              "system_root_image": False,
+          }
+          try:
+              spec = inspect.getargspec(common.LoadRecoveryFSTab)
+              args = [vals[n] for n in spec.args]
+          except Exception as e:
+              print("WARNING: unknown LoadRecoveryFSTab signature (%s); skipping fstab self-test" % e)
+              sys.exit(0)
+          try:
+              fstab = common.LoadRecoveryFSTab(*args)
+          except ValueError as e:
+              print("::error::recovery fstab self-test failed: %s" % e)
+              sys.exit(1)
+          except Exception as e:
+              print("WARNING: fstab self-test could not run (%s); skipping" % e)
+              sys.exit(0)
+          missing = [m for m in ("/boot", "/recovery", "/system") if m not in fstab]
+          if missing:
+              print("::error::recovery fstab self-test: missing %s" % missing)
+              sys.exit(1)
+          print("recovery fstab self-test OK: %s" % sorted(fstab.keys()))
+          PY2
+          )
+
+          mka org.cyanogenmod.platform-res -j3 || true
+          MANIFEST_DIR="/mnt/out/lineage/target/common/obj/APPS/org.cyanogenmod.platform-res_intermediates/src/cyanogenmod/platform"
+          mkdir -p "$MANIFEST_DIR"
+          if [ ! -f "$MANIFEST_DIR/Manifest.java" ]; then
+            printf "package cyanogenmod.platform;\npublic final class Manifest {}\n" > "$MANIFEST_DIR/Manifest.java"
+          fi
+
+          LOG=/mnt/tmp/build.log
+          : > "$LOG"
+
+          kill_jack() {
+            if [ -x prebuilts/sdk/tools/jack-admin ]; then
+              prebuilts/sdk/tools/jack-admin kill-server > /dev/null 2>&1 || true
+            fi
+            pkill -f '[.]jack-server' > /dev/null 2>&1 || true
+          }
+
+          # Runs one build attempt in the background and watches it.
+          run_build() {
+            local jobs="$1" jack_stopped=0 pct pid
+            mka bacon -j"${jobs}" >> "$LOG" 2>&1 &
+            pid=$!
+            while kill -0 "$pid" 2>/dev/null; do
+              tail -n 2 "$LOG" || true
+              free -m | awk 'NR==2 || NR==3' || true
+              df -h /mnt/out | tail -n 1 || true
+              pct=$(tail -n 300 "$LOG" | grep -oE '^\[ *[0-9]+%' | tail -n 1 | tr -dc '0-9' || true)
+              # 2) All Java/Jack compiling is finished by ~76%. Free the Jack server's RAM
+              #    before the heavy image + ZIP packaging phase at the end.
+              if [ -n "$pct" ] && [ "$pct" -ge 92 ] && [ "$jack_stopped" -eq 0 ]; then
+                echo "Build reached ${pct}%: stopping idle Jack server to free RAM for packaging"
+                kill_jack
+                jack_stopped=1
+              fi
+              sleep 45
+            done
+            wait "$pid"
+          }
+
+          # 3) Retry with lower parallelism. make is incremental, so a retry resumes where it stopped.
+          build_ok=0
+          for attempt in 1 2 3; do
+            case "$attempt" in
+              1) JOBS=3 ;;
+              *) JOBS=2 ;;
+            esac
+            echo "=== Build attempt ${attempt}/3 (-j${JOBS}) ==="
+            if run_build "$JOBS"; then
+              build_ok=1
+              break
+            fi
+            echo "::warning::Build attempt ${attempt}/3 failed. Last log lines:"
+            tail -n 40 "$LOG" || true
+            kill_jack
+            sleep 20
+          done
+          if [ "$build_ok" -ne 1 ]; then
+            echo "::error::Build failed after 3 attempts. Last 120 log lines:"
+            tail -n 120 "$LOG" || true
+            exit 1
+          fi
+
+          # 4) Verify the ZIP really exists and is valid, then stage it for the release upload.
+          ZIP=$(ls -1t /mnt/out/lineage/target/product/pd1621am/lineage-14.1-*.zip 2>/dev/null | head -n 1 || true)
+          if [ -z "$ZIP" ] || [ ! -s "$ZIP" ]; then
+            echo "::error::Build finished but no lineage-14.1-*.zip was produced."
+            ls -la /mnt/out/lineage/target/product/pd1621am/ || true
+            exit 1
+          fi
+          unzip -tq "$ZIP"
+          mkdir -p "$GITHUB_WORKSPACE/release"
+          OUT_NAME="RafiOS-GApps-nano-$(basename "$ZIP" | sed 's/^lineage-14\.1-//')"
+          cp "$ZIP" "$GITHUB_WORKSPACE/release/${OUT_NAME}"
+          (cd "$GITHUB_WORKSPACE/release" && sha256sum ./*.zip > SHA256SUMS.txt)
+          ls -lh "$GITHUB_WORKSPACE/release"
+
+      - name: Upload RafiOS ZIP to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        if: success()
+        with:
+          tag_name: rafios-gapps-v1.0-${{ github.run_number }}
+          name: RafiOS v1.0 + GApps Nano (Vivo Y66 PD1621AM)
+          draft: ${{ inputs.publish_public != true }}
+          body: Custom ROM RafiOS (Android 7.1.2 / LineageOS 14.1) dengan OpenGApps ARM 7.1 Nano sudah tertanam di dalam ROM, jadi TIDAK perlu flash GApps terpisah. Bootanimation RafiOS, Mode Lanskap/Freeform, Dual Navigasi, Wireless ADB, dan Tampilan RAM 16 GB. Aplikasi Google adalah milik Google dan hanya untuk pemakaian pribadi.
+          files: |
+            release/*.zip
+            release/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+
+      - name: Save build log tail & OOM evidence
+        if: always()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/debug"
+          tail -n 3000 /mnt/tmp/build.log > "$GITHUB_WORKSPACE/debug/build-log-tail.txt" 2>/dev/null || echo "no build log" > "$GITHUB_WORKSPACE/debug/build-log-tail.txt"
+          sudo dmesg 2>/dev/null | grep -iE 'out of memory|oom|killed process' | tail -n 50 > "$GITHUB_WORKSPACE/debug/oom-events.txt" || true
+          free -m > "$GITHUB_WORKSPACE/debug/memory.txt" || true
+
+      - name: Upload debug logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rafios-gapps-build-debug
+          path: debug/
+          retention-days: 7
+          if-no-files-found: ignore
