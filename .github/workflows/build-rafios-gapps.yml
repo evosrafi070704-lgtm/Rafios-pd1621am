@@ -243,13 +243,18 @@ jobs:
           sed -i '/config_button_brightness_support/d' "$DEV_DIR/overlay/frameworks/base/core/res/res/values/config.xml" || true
           sed -i 's|\$(call inherit-product-if-exists, )||g' "$DEV_DIR/device.mk" || true
           sed -i 's|\$(call inherit-product, )||g' "$DEV_DIR/device.mk" || true
-          # Bake OpenGApps nano into the ROM (official layout: GAPPS_VARIANT at the beginning
-          # of device.mk, inherit-product near the end).
-          sed -i '/opengapps-packages\.mk/d;/^[[:space:]]*GAPPS_VARIANT/d' "$DEV_DIR/device.mk"
-          sed -i '1i GAPPS_VARIANT := nano' "$DEV_DIR/device.mk"
-          printf '\n$(call inherit-product, vendor/opengapps/build/opengapps-packages.mk)\n' >> "$DEV_DIR/device.mk"
+          # device.mk already has its own "if vendor/opengapps exists" if/else block, so NEVER
+          # delete lines from it (that leaves an orphan 'else'). Only force the variant to nano,
+          # and add the include only if it is missing.
+          sed -i -E 's/^([[:space:]]*GAPPS_VARIANT[[:space:]]*[:?]?=[[:space:]]*).*/\1nano/' "$DEV_DIR/device.mk"
+          if ! grep -qE '^[[:space:]]*GAPPS_VARIANT[[:space:]]*[:?]?=' "$DEV_DIR/device.mk"; then
+            sed -i '1i GAPPS_VARIANT := nano' "$DEV_DIR/device.mk"
+          fi
+          if ! grep -q 'opengapps-packages\.mk' "$DEV_DIR/device.mk"; then
+            printf '\n$(call inherit-product, vendor/opengapps/build/opengapps-packages.mk)\n' >> "$DEV_DIR/device.mk"
+          fi
           echo "--- GApps lines in device.mk ---"
-          grep -nE 'GAPPS|opengapps' "$DEV_DIR/device.mk"
+          grep -nE -B2 -A2 'GAPPS|opengapps' "$DEV_DIR/device.mk" || true
           python3 - << 'PY'
           import os, re
           p = "/mnt/lineage/device/vivo/pd1621am/init/init_pd1621am.cpp"
@@ -361,7 +366,12 @@ jobs:
           echo 500 > /proc/$$/oom_score_adj 2>/dev/null || true
 
           source build/envsetup.sh
-          lunch lineage_pd1621am-userdebug
+          lunch lineage_pd1621am-userdebug > /mnt/tmp/lunch.log 2>&1 || { cat /mnt/tmp/lunch.log; exit 1; }
+          cat /mnt/tmp/lunch.log
+          if grep -q 'building without GApps' /mnt/tmp/lunch.log; then
+            echo "::error::GApps are NOT active (device.mk says 'building without GApps'). Stopping now instead of wasting a 1.5 hour build."
+            exit 1
+          fi
 
           # FIX: "KeyError: '/boot'" in ota_from_target_files. The OTA tool needs /boot and
           # /recovery entries in the recovery fstab, but this device's fstab only lists
