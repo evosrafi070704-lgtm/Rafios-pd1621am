@@ -321,6 +321,10 @@ jobs:
           fi
           git -C bootable/recovery-twrp log -1 --format='TWRP source commit: %h %ad %s' --date=short || true
 
+          # The device tree ships a generic MSM8937 recovery/root/etc/{twrp,recovery}.fstab (partition names
+          # not verified for Vivo). Drop them (build tree only) so the minimal fstab generated below is used.
+          rm -f device/vivo/pd1621am/recovery/root/etc/twrp.fstab device/vivo/pd1621am/recovery/root/etc/recovery.fstab
+
           # 2) kernel + boot parameters taken from the reference image, TWRP fstab, BoardConfig flags
           python3 - << 'PYCFG'
           import os, struct, sys
@@ -386,6 +390,18 @@ jobs:
           TW_EXCLUDE_SUPERSU := true
           TW_USE_TOOLBOX := true
           TW_DEVICE_VERSION := rafios-pd1621am
+          # The LineageOS tree has no Qualcomm hardware-crypto module (libcryptfs_hw), and the
+          # device BoardConfig turns TWRP crypto on, which breaks the build. Keep it OFF.
+          TW_INCLUDE_CRYPTO :=
+          TW_INCLUDE_CRYPTO_FBE :=
+          TARGET_HW_DISK_ENCRYPTION :=
+          TARGET_CRYPTFS_HW_PATH :=
+          # Optional features that need sources which are not part of the LineageOS tree.
+          TW_INCLUDE_NTFS_3G :=
+          TW_INCLUDE_JPEG :=
+          TW_INCLUDE_BLOBPACK :=
+          TW_INCLUDE_INJECTTWRP :=
+          TW_INCLUDE_DUMLOCK :=
           endif
           """
           block = (block.replace("@CMDLINE@", cmdline)
@@ -393,6 +409,11 @@ jobs:
                         .replace("@PAGE@", str(psz))
                         .replace("@RDOFF@", "%08x" % rd_off)
                         .replace("@TAGOFF@", "%08x" % tags_off))
+          import re
+          print("--- existing recovery/crypto related lines in BoardConfig.mk ---")
+          for n, l in enumerate(open(dev + "/BoardConfig.mk").read().splitlines(), 1):
+              if re.search(r"TW_|RECOVERY|CRYPT|HW_DISK|TARGET_PREBUILT_KERNEL|MKBOOTIMG|KERNEL", l):
+                  print("%d: %s" % (n, l))
           with open(dev + "/BoardConfig.mk", "a") as f:
               f.write(block)
           print("--- BoardConfig TWRP block ---")
@@ -449,6 +470,8 @@ jobs:
             tail -n 40 "$LOG" || true
           done
           if [ "$ok" -ne 1 ]; then
+            echo "--- error summary ---"
+            grep -nE 'error:|Error [0-9]|\*\*\*|FAILED|ninja: error|undefined reference|No rule' "$LOG" | cut -c1-300 | tail -n 40 || true
             echo "::error::recoveryimage failed after 2 attempts. Last 120 log lines:"
             tail -n 120 "$LOG" || true
             exit 1
